@@ -1,5 +1,9 @@
 # 前后端 API 执行合同
 
+## 1.93.0 委托保存
+
+工程保存权限默认关闭。支持 `mcp.save` 时，GUI 可在允许编辑的基础上单独开启 `allowSave`，使用当前工程保存位置，或传入用户选定的可写 `saveTargetHandleId`。未保存工程必须先选位置。目标不向 Agent 暴露，另存到其他位置后需重新授权。
+
 ## 1.92.0 区间批注
 
 `ReviewNoteDto` 和对应输入增加可选 `endFrameIndex`。区间包含首末两帧，服务端按所属轮次校验 `0 ≤ frameIndex < endFrameIndex < frameCount`。省略末帧或输入为 null 时沿用单帧或无时间的意见。旧记录无需迁移。

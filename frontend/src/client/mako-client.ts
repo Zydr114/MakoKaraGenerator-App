@@ -1221,7 +1221,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       })).data,
 
     createGrant: async (projectSessionId: string, allowEdit: boolean,
-      options?: Pick<McpCreateGrantRequest, 'local' | 'allowLibrary' | 'port'>): Promise<McpCreateGrantResponse> => {
+      options?: Pick<McpCreateGrantRequest, 'local' | 'allowLibrary' | 'port' | 'allowSave' | 'saveTargetHandleId'>): Promise<McpCreateGrantResponse> => {
       const receipt = this.requireConn().receipts.create('mcp-grant');
       const json: McpCreateGrantRequest = { ...options, projectSessionId, allowEdit, metadata: toMetadata(receipt) };
       return (await this.send<McpCreateGrantResponse>({

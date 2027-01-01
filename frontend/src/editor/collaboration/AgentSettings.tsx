@@ -20,6 +20,9 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
   const port = Number(portText);
   const validPort = /^\d{4,5}$/.test(portText) && port >= 1024 && port <= 65535;
   const [allowLibrary, setAllowLibrary] = useState(false);
+  const [allowSave, setAllowSave] = useState(false);
+  const [target, setTarget] = useState<{ handleId: string; displayPath: string }>();
+  const [picking, setPicking] = useState(false);
   const [receipt, setReceipt] = useState<McpCreateGrantResponse>();
   const hasWriter = state.grants.some(g => g.allowEdit);
   const supportsLocal = session.supports('mcp.local');
@@ -31,11 +34,25 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
   useEffect(() => { void store.refresh(); }, [store]);
   useEffect(() => { if (!issued) setReceipt(undefined); }, [issued]);
 
+  const missingTarget = edit && allowSave && !summary.hasPath && !target;
+  const pick = async () => {
+    setPicking(true);
+    try {
+      const selected = await store.pickSaveTarget(summary.name, summary.displayPath);
+      if (selected?.canWrite) setTarget(selected);
+    } catch {
+      toast('无法选择工程保存位置');
+    } finally { setPicking(false); }
+  };
+  const clearSave = () => { setTarget(undefined); setAllowSave(false); };
+
   const create = async (local: boolean) => {
-    if (!validPort) return;
-    const result = await store.create(edit, local, edit && allowLibrary, port);
+    if (!validPort || picking || missingTarget) return;
+    const result = await store.create(edit, local, edit && allowLibrary, port,
+      edit && allowSave ? { allowSave: true, ...(target && { saveTargetHandleId: target.handleId }) } : undefined);
     if (result) {
       if (!result.grant.local && result.token) setReceipt(result);
+      clearSave();
       setPortDraft(undefined);
       setAllowLibrary(false);
     }
@@ -61,22 +78,36 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
         </div>
         <Switch label="允许编辑当前工程" checked={edit} onChange={value => {
           setAllowEdit(value);
-          if (!value) setAllowLibrary(false);
+          if (!value) { setAllowLibrary(false); clearSave(); }
         }} disabled={!canEdit || state.busy || !!issued}
           description={summary.isReadOnly ? '当前工程以只读方式打开。' : hasWriter
             ? '此工程已有可编辑授权。更换编辑者前，请先撤销该授权。'
             : 'Agent 将直接修改当前工程。每轮开始前会创建恢复点。'} />
         {session.supports('mcp.authoring') && <Switch label="允许效果包与模板库" checked={edit && allowLibrary} onChange={setAllowLibrary}
-          disabled={!edit || state.busy || !!issued} description="需同时允许编辑。Agent 可以导入效果包，创建或修改共享模板。" />}
+          disabled={!edit || state.busy || !!issued} description="需同时允许编辑。Agent 可导入效果包，管理共享模板和个人脚本配置。" />}
+        {session.supports('mcp.save') && <>
+          <Switch label="允许保存工程" checked={edit && allowSave} onChange={value => value ? setAllowSave(true) : clearSave()}
+            disabled={!edit || state.busy || !!issued || picking || (!summary.hasPath && !window.makoDesktopFiles)}
+            description={!summary.hasPath && !window.makoDesktopFiles ? '请先为工程设置保存位置。'
+              : 'Agent 可将工程写入下方位置，覆盖已有版本。另存到其他位置后请重新授权。'} />
+          {edit && allowSave && <div className="mcp-row">
+            <span style={{ overflowWrap: 'anywhere' }}>{target?.displayPath ?? summary.displayPath ??
+              (summary.hasPath ? '工程当前位置' : '请先选择保存位置')}</span>
+            {window.makoDesktopFiles && <Button size="sm" variant="tonal" isDisabled={state.busy || picking}
+              onPress={() => void pick()}>选择保存位置</Button>}
+            {summary.hasPath && target && <Button size="sm" variant="ghost" isDisabled={state.busy || picking}
+              onPress={() => setTarget(undefined)}>使用当前位置</Button>}
+          </div>}
+        </>}
         {issued ? <Credential key={receipt.grant.grantId} receipt={receipt} onDismiss={() => setReceipt(undefined)} /> : (
           <div className="mcp-row">
-            {supportsLocal && <Button variant="filled" icon="link" isDisabled={!validPort || state.status !== 'ready' || state.busy || busy}
+            {supportsLocal && <Button variant="filled" icon="link" isDisabled={!validPort || picking || missingTarget || state.status !== 'ready' || state.busy || busy}
               onPress={() => void create(true)}>
               开启本机 MCP
             </Button>}
             <details open={!supportsLocal || undefined}>
               <summary>高级设置</summary>
-              <Button variant="ghost" isDisabled={!validPort || state.status !== 'ready' || state.busy || busy}
+              <Button variant="ghost" isDisabled={!validPort || picking || missingTarget || state.status !== 'ready' || state.busy || busy}
               onPress={() => void create(false)}>创建兼容令牌</Button>
             </details>
           </div>

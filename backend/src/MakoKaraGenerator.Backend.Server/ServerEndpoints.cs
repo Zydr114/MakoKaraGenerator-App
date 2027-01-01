@@ -137,7 +137,7 @@ internal static partial class ServerEndpoints
         return Results.Json(new BackendCapabilitiesResponse(
         BackendProtocol.Version, registry.HostInstanceId, typeof(ServerEndpoints).Assembly.GetName().Version?.ToString(3) ?? "unknown",
         store.MaxAssetBytes, store.MaxAssetQuotaBytes, ResourceStore.AllowedMimeTypes.ToArray(),
-        ["mcp.grants", "mcp.local", "mcp.review", "mcp.authoring", "effect-packages.inspect", "template-libraries.read", "template-libraries.templates.read", "template-libraries.templates.detail",
+        ["mcp.grants", "mcp.local", "mcp.review", "mcp.authoring", "mcp.save", "effect-packages.inspect", "template-libraries.read", "template-libraries.templates.read", "template-libraries.templates.detail",
             "template-libraries.commands.create", "template-libraries.commands.replace", "template-libraries.commands.copy",
             "template-libraries.commands.rename", "template-libraries.commands.delete",
             "file-roots.entries", "recent-projects", "project-sessions.lyrics-export-plans", "project-sessions.lyrics-exports", "lyrics-exports.content.range",

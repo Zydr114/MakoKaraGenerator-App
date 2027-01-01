@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.92.0",
-    "description": "冻结合同1.92.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.93.0",
+    "description": "冻结合同1.93.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.127.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "73128525ca24878afba0f4e2d92ca5b92f78e4de",
+  "x-source-baseline": "dc4e874a7daf8da300aff2ba58b06840a4dc9232",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -26417,6 +26417,22 @@
             "minimum": 1024,
             "maximum": 65535,
             "description": "本机独立端口。省略时使用已保存值，初始值 27643。"
+          },
+          "allowSave": {
+            "type": "boolean",
+            "default": false
+          },
+          "saveTargetHandleId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "pattern": "\\S",
+            "minLength": 1
           }
         },
         "required": [
@@ -26441,6 +26457,49 @@
             "then": {
               "properties": {
                 "allowEdit": {
+                  "const": true
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "allowSave"
+              ],
+              "properties": {
+                "allowSave": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "allowEdit": {
+                  "const": true
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "saveTargetHandleId"
+              ],
+              "properties": {
+                "saveTargetHandleId": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "allowSave"
+              ],
+              "properties": {
+                "allowSave": {
                   "const": true
                 }
               }
@@ -26555,6 +26614,9 @@
           "activeRoundId": {
             "type": "string",
             "minLength": 1
+          },
+          "allowSave": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -26566,7 +26628,8 @@
           "checkpointCount",
           "paused",
           "local",
-          "allowLibrary"
+          "allowLibrary",
+          "allowSave"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpGrantDto",
         "additionalProperties": false,
@@ -26578,6 +26641,25 @@
               ],
               "properties": {
                 "allowLibrary": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "allowEdit": {
+                  "const": true
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "allowSave"
+              ],
+              "properties": {
+                "allowSave": {
                   "const": true
                 }
               }

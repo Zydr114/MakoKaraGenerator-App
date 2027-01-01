@@ -74,16 +74,25 @@ export class McpGrantStore {
     }
   };
 
-  async create(allowEdit: boolean, local = false, allowLibrary = false, port?: number): Promise<McpCreateGrantResponse | undefined> {
+  async pickSaveTarget(name: string, currentPath?: string) {
+    const { clientId } = this.client.state$.get();
+    if (!clientId || !window.makoDesktopFiles) return;
+    return window.makoDesktopFiles.pickSaveProject({
+      clientId, defaultName: name, ...(currentPath ? { currentPath } : {}), title: '选择 Agent 可保存的工程位置',
+    });
+  }
+
+  async create(allowEdit: boolean, local = false, allowLibrary = false, port?: number,
+    save?: { allowSave: true; saveTargetHandleId?: string }): Promise<McpCreateGrantResponse | undefined> {
     const { grants, busy, status } = this.state$.get();
     if (!this.watching || busy || status !== 'ready' || (allowEdit && grants.some(g => g.allowEdit))) return;
-    if ((local && grants.some(g => g.local)) || (allowLibrary && !allowEdit)) return;
+    if ((local && grants.some(g => g.local)) || ((allowLibrary || save) && !allowEdit)) return;
     this.cancelRead();
     const generation = this.generation;
     this.state$.set({ grants, status, busy: true, port: this.state$.get().port ?? DEFAULT_MCP_PORT });
     try {
-      const result = local || allowLibrary || port != null
-        ? await this.client.mcp.createGrant(this.projectSessionId, allowEdit, { local, allowLibrary, ...(port != null ? { port } : {}) })
+      const result = local || allowLibrary || port != null || save
+        ? await this.client.mcp.createGrant(this.projectSessionId, allowEdit, { local, allowLibrary, ...save, ...(port != null ? { port } : {}) })
         : await this.client.mcp.createGrant(this.projectSessionId, allowEdit);
       if (generation !== this.generation) return;
       this.update({ grants: [...grants, result.grant], busy: false, status: 'ready', port: Number(new URL(result.endpoint).port) });

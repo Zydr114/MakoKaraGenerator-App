@@ -6,13 +6,15 @@ using MakoKaraGenerator.Backend.Hosting;
 namespace MakoKaraGenerator.Backend.Server;
 
 /// <summary>Per-process delegation. A grant never selects a different owner or project after issuance.</summary>
-internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto grant)
+internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto grant, DelegatedSaveTarget? saveTarget = null)
 {
     public string Owner => owner;
     public long Epoch => epoch;
     public string Id => grant.GrantId;
     public string Project => grant.ProjectSessionId;
     public bool AllowEdit => grant.AllowEdit;
+    public DelegatedSaveTarget? SaveTarget => saveTarget;
+    public bool AllowSave => grant.AllowSave && SaveTarget is not null;
     public bool Local => grant.Local;
     public bool AllowLibrary => grant.AllowLibrary;
     public DateTimeOffset Expires => grant.ExpiresAtUtc;
@@ -43,7 +45,7 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
     public async Task<BackendOperationResult<McpCreateGrantResponse>> CreateAsync(string owner, McpCreateGrantRequest input)
     {
         var receipt = await projects.Receipts.ExecuteAsync(owner, input.Metadata, "POST /api/v1/mcp/grants",
-            new { input.ProjectSessionId, input.AllowEdit, input.AllowLibrary, input.Local, input.Port },
+            new { input.ProjectSessionId, input.AllowEdit, input.AllowLibrary, input.Local, input.Port, input.AllowSave, input.SaveTargetHandleId },
             () => IssueAsync(owner, input)).ConfigureAwait(false);
         if (receipt.Error is { } error) return BackendOperationResult<McpCreateGrantResponse>.Rejected(error);
         var (descriptor, endpoint) = receipt.Response!;
@@ -57,10 +59,21 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
             return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "MCP 端口范围为 1024 至 65535。", "port"));
         if (input.AllowLibrary && !input.AllowEdit)
             return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "效果包和模板库权限需要先开启编辑。"));
+        if (input.AllowSave && !input.AllowEdit || input.SaveTargetHandleId is not null &&
+            (!input.AllowSave || string.IsNullOrWhiteSpace(input.SaveTargetHandleId)))
+            return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "保存需要编辑权限和明确的保存授权。", "allowSave"));
         var summary = await projects.ReadSummaryAsync(owner, id).ConfigureAwait(false);
         if (summary is null) return BackendOperationResult<Issued>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
         if (input.AllowEdit && summary.IsReadOnly)
             return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.ReadOnlySession, "只读工程不能授予编辑权限。"));
+
+        DelegatedSaveTarget? saveTarget = null;
+        if (input.AllowSave)
+        {
+            var target = await projects.BindSaveTargetAsync(owner, id, input.SaveTargetHandleId).ConfigureAwait(false);
+            if (target.Error is { } saveError) return BackendOperationResult<Issued>.Rejected(saveError);
+            saveTarget = target.Response;
+        }
 
         // Never hold the synchronous authorization lock over socket I/O. Recheck the same
         // project and lease generation after binding, before making this grant visible.
@@ -94,8 +107,8 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
                 string endpoint = FormattableString.Invariant($"http://127.0.0.1:{port}/mcp");
                 McpGrantDto descriptor = new(Guid.NewGuid().ToString("N"), id, input.AllowEdit, false,
                     input.Local ? DateTimeOffset.MaxValue : clock.GetUtcNow().AddHours(4), 0,
-                    Local: input.Local, AllowLibrary: input.AllowLibrary, Endpoint: input.Local ? endpoint : null);
-                _grants.Add(descriptor.GrantId, new(owner, epoch.Value, descriptor));
+                    Local: input.Local, AllowLibrary: input.AllowLibrary, Endpoint: input.Local ? endpoint : null, AllowSave: input.AllowSave);
+                _grants.Add(descriptor.GrantId, new(owner, epoch.Value, descriptor, saveTarget));
                 return BackendOperationResult<Issued>.Success(new(descriptor, endpoint));
             }
         }

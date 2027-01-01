@@ -172903,6 +172903,87 @@
       "valid": true
     },
     {
+      "name": "mcp-grant-save-current",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowSave": true
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-save-selected",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowSave": true,
+        "saveTargetHandleId": "h"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-save-needs-edit",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowSave": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-handle-needs-save",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "saveTargetHandleId": "h"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-hidden-handle",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "local": false,
+        "allowLibrary": false,
+        "allowSave": true,
+        "activeRoundId": "r1",
+        "lastEditRevision": "7",
+        "saveTargetHandleId": "h"
+      },
+      "valid": false
+    },
+    {
       "name": "mcp-grant-local-library",
       "schema": "McpCreateGrantRequest",
       "value": {
@@ -172947,6 +173028,7 @@
           "paused": false,
           "local": true,
           "allowLibrary": false,
+          "allowSave": false,
           "endpoint": "http://127.0.0.1:12345/mcp"
         },
         "token": "",
@@ -172969,6 +173051,7 @@
           "paused": false,
           "local": true,
           "allowLibrary": false,
+          "allowSave": false,
           "endpoint": "http://127.0.0.1:12345/mcp"
         },
         "token": "synthetic-example",
@@ -172993,6 +173076,7 @@
             "paused": false,
             "local": true,
             "allowLibrary": false,
+            "allowSave": false,
             "endpoint": "http://127.0.0.1:12345/mcp"
           }
         ],
@@ -173012,7 +173096,8 @@
         "checkpointCount": 0,
         "paused": false,
         "local": true,
-        "allowLibrary": false
+        "allowLibrary": false,
+        "allowSave": false
       },
       "valid": false
     },
@@ -173080,7 +173165,8 @@
           "checkpointCount": 0,
           "paused": false,
           "local": false,
-          "allowLibrary": false
+          "allowLibrary": false,
+          "allowSave": false
         },
         "token": "synthetic-example",
         "endpoint": "http://127.0.0.1:12345/mcp",
@@ -173101,7 +173187,8 @@
           "checkpointCount": 0,
           "paused": false,
           "local": false,
-          "allowLibrary": false
+          "allowLibrary": false,
+          "allowSave": false
         },
         "token": "",
         "endpoint": "http://127.0.0.1:12345/mcp",
@@ -173124,7 +173211,8 @@
             "checkpointCount": 0,
             "paused": false,
             "local": false,
-            "allowLibrary": false
+            "allowLibrary": false,
+            "allowSave": false
           }
         ],
         "protocolVersion": "1"
@@ -173207,6 +173295,7 @@
             "paused": true,
             "local": false,
             "allowLibrary": false,
+            "allowSave": false,
             "activeRoundId": "r1",
             "lastEditRevision": "7"
           }
@@ -173228,6 +173317,7 @@
         "paused": true,
         "local": false,
         "allowLibrary": false,
+        "allowSave": false,
         "activeRoundId": "r1",
         "lastEditRevision": "-1"
       },
@@ -173246,6 +173336,7 @@
         "paused": true,
         "local": false,
         "allowLibrary": false,
+        "allowSave": false,
         "activeRoundId": "r1",
         "lastEditRevision": 7
       },
@@ -173264,6 +173355,7 @@
         "paused": true,
         "local": false,
         "allowLibrary": false,
+        "allowSave": false,
         "activeRoundId": "r1",
         "lastEditRevision": null
       },
@@ -173294,7 +173386,8 @@
             "checkpointCount": 0,
             "paused": false,
             "local": false,
-            "allowLibrary": false
+            "allowLibrary": false,
+            "allowSave": false
           }
         ],
         "protocolVersion": "1",
@@ -173318,6 +173411,7 @@
             "paused": false,
             "local": false,
             "allowLibrary": false,
+            "allowSave": false,
             "token": "synthetic-example"
           }
         ],
@@ -173340,7 +173434,8 @@
             "checkpointCount": -1,
             "paused": false,
             "local": false,
-            "allowLibrary": false
+            "allowLibrary": false,
+            "allowSave": false
           }
         ],
         "protocolVersion": "1"
@@ -178044,5 +178139,5 @@
       }
     }
   ],
-  "contractVersion": "1.92.0"
+  "contractVersion": "1.93.0"
 }

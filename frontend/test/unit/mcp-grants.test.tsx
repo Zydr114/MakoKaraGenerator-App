@@ -15,7 +15,7 @@ vi.mock('../../src/editor/shell/StatusChip', () => ({ StatusChip: () => null }))
 const status = (...grants: McpGrantDto[]): McpStatusResponse => ({ protocolVersion: '1', port: 27643, grants });
 const grant = (overrides: Partial<McpGrantDto> = {}): McpGrantDto => ({
   projectSessionId: 'p', grantId: 'grant-001', allowEdit: false, attached: false, checkpointCount: 0, paused: false,
-  local: false, allowLibrary: false,
+  local: false, allowLibrary: false, allowSave: false,
   expiresAtUtc: new Date(Date.now() + 60_000).toISOString(), ...overrides,
 });
 const token = 'mcp-secret-credential';
@@ -43,7 +43,7 @@ beforeEach(() => {
     attached: true, allowEdit: true, checkpointCount: 2, paused, lastEditRevision: revision('4'),
   })));
   mcp.revokeGrant.mockReset().mockResolvedValue(status());
-  const client = { mcp, state$: new ObservableValue({ serverOffsetMs: 3000 }) } as unknown as MakoClient;
+  const client = { mcp, state$: new ObservableValue({ serverOffsetMs: 3000, clientId: "client" }) } as unknown as MakoClient;
   store = new McpGrantStore(client, 'p');
 });
 
@@ -244,6 +244,27 @@ it('用户可改成只读，恢复默认端口不触发授权', async () => {
   await act(async () => { document.querySelector<HTMLInputElement>('.app-settings input[role=switch]')!.click(); });
   await click('开启本机 MCP');
   expect(mcp.createGrant).toHaveBeenCalledWith('p', false, { local: true, allowLibrary: false, port: 27643 });
+});
+
+it('未保存工程须主动选择保存目标，取消选择不会授权，句柄不显示在授权列表', async () => {
+  await watch();
+  const pickSaveProject = vi.fn().mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ canWrite: true, handleId: 'private-handle', displayPath: 'test.mkgproj' });
+  vi.stubGlobal('makoDesktopFiles', { pickSaveProject });
+  await settings(session());
+  const allow = document.querySelectorAll<HTMLInputElement>('.app-settings input[role=switch]')[2]!;
+  expect(allow.checked).toBe(false);
+  await act(async () => { allow.click(); });
+  await click('选择保存位置');
+  await click('开启本机 MCP');
+  expect(mcp.createGrant).not.toHaveBeenCalled();
+  await click('选择保存位置');
+  expect(document.body.textContent).toContain('test.mkgproj');
+  await click('开启本机 MCP');
+  expect(mcp.createGrant).toHaveBeenCalledWith('p', true, {
+    local: true, allowLibrary: false, allowSave: true, saveTargetHandleId: 'private-handle', port: 27643,
+  });
+  expect(document.body.textContent).not.toContain('private-handle');
 });
 
 it('授权面板可暂停、恢复与断开，保留恢复点计数', async () => {

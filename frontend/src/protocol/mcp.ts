@@ -14,6 +14,7 @@ export interface McpGrantDto {
   lastEditRevision?: Revision;
   local: boolean;
   allowLibrary: boolean;
+  allowSave: boolean;
   endpoint?: string;
   activeRoundId?: string;
 }
@@ -30,6 +31,8 @@ export interface McpCreateGrantRequest {
   metadata: RequestMetadata;
   local?: boolean;
   allowLibrary?: boolean;
+  allowSave?: boolean;
+  saveTargetHandleId?: string | null;
   port?: number | null;
 }
 

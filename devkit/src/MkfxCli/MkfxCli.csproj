@@ -22,7 +22,10 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets/ResourceHanRounded-Bold.ttc.br" LogicalName="MkfxCli.Assets.ResourceHanRounded-Bold.ttc.br" />
-    <!-- 一键安装只复制可执行文件，单文件内也保留字体许可。 -->
+    <!-- 一键安装只复制可执行文件，单文件内也保留许可和 SVG 依赖声明。 -->
+    <EmbeddedResource Include="../../../LICENSE" LogicalName="MkfxCli.LICENSE" />
+    <EmbeddedResource Include="$(MakoBackendRoot)/docs/third-party/svg-skia/*"
+                      LogicalName="MkfxCli.Notices.SvgSkia.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../third-party/resource-han-rounded/LICENSE.txt" LogicalName="MkfxCli.Assets.ResourceHanRounded-OFL.txt" />
     <None Include="../../third-party/resource-han-rounded/LICENSE.txt" Link="third-party/ResourceHanRounded-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Assets/tori.kasuga.txt" LogicalName="MkfxCli.Assets.tori.kasuga.txt" />

@@ -125,3 +125,5 @@ mkfx verify MyPack --workshop --all-exports --all-material-slots --strict
 本目录从 [MakoKaraGenerator-MkfxDevKit](https://github.com/Zydr114/MakoKaraGenerator-MkfxDevKit/tree/fe3c805a6066b4c80a87f40b0f160fe5ed834dd9) 迁入。导入时采用本地提交 `4d697c8a92a5abde0a10a1cd6abb18f1fa0f6511`，相对原仓库远端 `fe3c805` 只有三份 Skill 文档的补充。CLI 与测试保留原命令、校验逻辑和资源，调整工程引用与输出路径。产品版本和工具版本分别维护。
 
 本仓库代码采用 [GNU AGPL v3.0](../LICENSE)。内置字体来自 [Resource Han Rounded v0.990](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990) 的 `RHR-TTC-0.990.7z`，仅收录 `ResourceHanRounded-Bold.ttc`，使用 Brotli 无损压缩。字体采用 [SIL OFL 1.1](third-party/resource-han-rounded/LICENSE.txt)。
+
+CLI 归档和单文件还保留了渲染器使用的 [SVG 依赖声明与许可](../backend/docs/third-party/svg-skia/README.md)。

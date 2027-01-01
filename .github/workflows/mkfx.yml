@@ -8,6 +8,7 @@ on:
       - backend/global.json
       - backend/Directory.*
       - backend/src/**
+      - backend/docs/third-party/svg-skia/**
       - backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/**
       - docs/style-reference/**
       - LICENSE
@@ -81,7 +82,8 @@ jobs:
           cd ../.local/devkit
           mkdir stage
           cp release/linux-x64/mkfx ../../LICENSE release/linux-x64/third-party/ResourceHanRounded-OFL.txt stage/
-          tar -czf mkfx-linux-x64.tar.gz -C stage mkfx LICENSE ResourceHanRounded-OFL.txt
+          cp -R release/linux-x64/third-party/svg-skia stage/
+          tar -czf mkfx-linux-x64.tar.gz -C stage mkfx LICENSE ResourceHanRounded-OFL.txt svg-skia
           python -m zipfile -c mkfx-skills.zip skills/* ../../LICENSE
       - name: Archive CLI on Windows
         if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
@@ -89,6 +91,7 @@ jobs:
           Set-Location ../.local/devkit
           New-Item -ItemType Directory -Path stage
           Copy-Item release/win-x64/mkfx.exe, ../../LICENSE, release/win-x64/third-party/ResourceHanRounded-OFL.txt stage/
+          Copy-Item release/win-x64/third-party/svg-skia stage/ -Recurse
           Compress-Archive -Path stage/* -DestinationPath mkfx-win-x64.zip
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'

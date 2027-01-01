@@ -1,6 +1,5 @@
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
-using Microsoft.AspNetCore.Http.Features;
 using ModelContextProtocol.AspNetCore;
 
 namespace MakoKaraGenerator.Backend.Server;
@@ -11,16 +10,17 @@ internal static partial class ServerEndpoints
     {
         services.AddHttpContextAccessor();
         services.AddSingleton<McpReviews>();
+        services.AddSingleton<McpListener>();
         services.AddSingleton(provider => new McpGrants(provider.GetRequiredService<ProjectSessionRegistry>(),
-            provider.GetRequiredService<ClientRegistry>(), clock ?? TimeProvider.System));
-        services.AddMcpServer()
+            provider.GetRequiredService<ClientRegistry>(), clock ?? TimeProvider.System, provider.GetRequiredService<McpListener>()));
+        services.AddHostedService(provider => provider.GetRequiredService<McpGrants>());
+        MakoMcpSkills.Register(services.AddMcpServer()
             .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
-            .WithTools<MakoTools>();
+            .WithTools<MakoTools>());
     }
 
     private static void ConfigureMcpEndpoints(WebApplication app)
     {
-        app.MapMcp("/mcp");
         ConfigureCollaboration(app);
         app.MapGet("/api/v1/mcp/status", GetMcpStatus);
         app.MapPost("/api/v1/mcp/grants", CreateMcpGrantAsync);
@@ -28,17 +28,28 @@ internal static partial class ServerEndpoints
         app.MapDelete("/api/v1/mcp/grants/{id}", RevokeMcpGrant);
     }
 
-    // LoopbackSecurity has checked both IPs, the Host and the exact Origin allowlist.
-    // Do not grant browser CORS access or accept regular GUI identity on the agent transport.
-    private static async Task ServeMcpAsync(HttpContext context, Func<Task> next, CancellationToken stopping)
+    // This pipeline is exclusive to the secondary listener. No GUI routes, bootstrap or CORS.
+    internal static async Task ServeMcpAsync(HttpContext context, RequestDelegate next)
     {
         HttpRequest request = context.Request;
-        if (request.Path.Value != "/mcp" || request.QueryString.HasValue || request.Headers.ContainsKey("X-Mako-Client-Id"))
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        if (!context.RequestServices.GetRequiredService<LoopbackSecurity>().IsAllowed(context, out _, mcp: true))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        if (request.Path.Value != "/mcp")
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        if (request.QueryString.HasValue || request.Headers.ContainsKey("X-Mako-Client-Id"))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
         }
-        if (stopping.IsCancellationRequested)
+        if (context.RequestServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested)
         {
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             return;
@@ -58,20 +69,19 @@ internal static partial class ServerEndpoints
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
         }
-        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-            limit.MaxRequestBodySize = Math.Min(limit.MaxRequestBodySize ?? long.MaxValue, 1024 * 1024);
         context.Features.Set(grant);
-        await next().ConfigureAwait(false);
+        await next(context).ConfigureAwait(false);
     }
 
     private static IResult GetMcpStatus(HttpRequest request, McpGrants grants) =>
         request.Query.Count == 0 ? Results.Json(grants.Status(Client(request))) : InvalidMcpQuery();
 
-    private static IResult RevokeMcpGrant(string id, HttpRequest request, McpGrants grants)
+    private static async Task<IResult> RevokeMcpGrant(string id, HttpRequest request, McpGrants grants)
     {
         if (request.Query.Count != 0) return InvalidMcpQuery();
         string owner = Client(request);
         grants.Revoke(owner, id);
+        await grants.CloseIfIdleAsync().ConfigureAwait(false);
         return Results.Json(grants.Status(owner));
     }
 
@@ -95,7 +105,6 @@ internal static partial class ServerEndpoints
         if (string.IsNullOrWhiteSpace(input!.ProjectSessionId) || input.Metadata is null)
             return Error(new(BackendErrorCode.InvalidRequest, "需要当前工程和完整请求回执。"));
         string owner = Client(request);
-        string endpoint = $"{request.Scheme}://{request.Host}/mcp";
-        return Result(await accepted.RunAsync(() => grants.CreateAsync(owner, input, endpoint)), 201);
+        return Result(await accepted.RunAsync(() => grants.CreateAsync(owner, input)), 201);
     }
 }

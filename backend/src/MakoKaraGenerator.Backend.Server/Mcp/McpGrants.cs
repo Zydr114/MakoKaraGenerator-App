@@ -24,55 +24,119 @@ internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto gra
     public McpGrantDto Snapshot() => grant with
     {
         Attached = Attached, CheckpointCount = CheckpointCount, Paused = Paused, LastEditRevision = LastEditRevision,
+        ActiveRoundId = Round?.RoundId,
     };
 }
 
-internal sealed class McpGrants(ProjectSessionRegistry projects, ClientRegistry clients, TimeProvider clock)
+internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientRegistry clients, TimeProvider clock,
+    McpListener listener) : BackgroundService
 {
     private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _lifecycle = new(1, 1);
+    private sealed record Issued(McpGrantDto Grant, string Endpoint);
     public DateTimeOffset Now => clock.GetUtcNow();
     private readonly Dictionary<string, McpGrant> _grants = new(StringComparer.Ordinal);
     // The GUI receipt contains only a public descriptor. Recreate its credential in this host only.
     private readonly byte[] _key = RandomNumberGenerator.GetBytes(32);
     private string Token(string id) => id + "." + Convert.ToHexStringLower(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(id)));
 
-    public async Task<BackendOperationResult<McpCreateGrantResponse>> CreateAsync(
-        string owner, McpCreateGrantRequest input, string endpoint)
+    public async Task<BackendOperationResult<McpCreateGrantResponse>> CreateAsync(string owner, McpCreateGrantRequest input)
     {
         var receipt = await projects.Receipts.ExecuteAsync(owner, input.Metadata, "POST /api/v1/mcp/grants",
-            new { input.ProjectSessionId, input.AllowEdit, input.AllowLibrary, input.Local, endpoint },
-            () => IssueAsync(owner, input, endpoint)).ConfigureAwait(false);
+            new { input.ProjectSessionId, input.AllowEdit, input.AllowLibrary, input.Local, input.Port },
+            () => IssueAsync(owner, input)).ConfigureAwait(false);
         if (receipt.Error is { } error) return BackendOperationResult<McpCreateGrantResponse>.Rejected(error);
-        McpGrantDto descriptor = receipt.Response!;
+        var (descriptor, endpoint) = receipt.Response!;
         return BackendOperationResult<McpCreateGrantResponse>.Success(new(descriptor, descriptor.Local ? "" : Token(descriptor.GrantId), endpoint));
     }
 
-    private async Task<BackendOperationResult<McpGrantDto>> IssueAsync(string owner, McpCreateGrantRequest input, string endpoint)
+    private async Task<BackendOperationResult<Issued>> IssueAsync(string owner, McpCreateGrantRequest input)
     {
         string id = input.ProjectSessionId;
+        if (input.Port is < 1024 or > 65535)
+            return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "MCP 端口范围为 1024 至 65535。", "port"));
         if (input.AllowLibrary && !input.AllowEdit)
-            return BackendOperationResult<McpGrantDto>.Rejected(new(BackendErrorCode.InvalidRequest, "效果包和模板库权限需要先开启编辑。"));
+            return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "效果包和模板库权限需要先开启编辑。"));
         var summary = await projects.ReadSummaryAsync(owner, id).ConfigureAwait(false);
-        if (summary is null) return BackendOperationResult<McpGrantDto>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
+        if (summary is null) return BackendOperationResult<Issued>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
         if (input.AllowEdit && summary.IsReadOnly)
-            return BackendOperationResult<McpGrantDto>.Rejected(new(BackendErrorCode.ReadOnlySession, "只读工程不能授予编辑权限。"));
-        lock (_gate)
+            return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.ReadOnlySession, "只读工程不能授予编辑权限。"));
+
+        // Never hold the synchronous authorization lock over socket I/O. Recheck the same
+        // project and lease generation after binding, before making this grant visible.
+        await _lifecycle.WaitAsync().ConfigureAwait(false);
+        try
         {
-            Prune();
-            if (clients.ActiveDelegationEpoch(owner) is not long epoch || !projects.TryGet(owner, id, out _))
-                return BackendOperationResult<McpGrantDto>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
-            if (input.Local && _grants.Values.Any(g => g.Local))
-                return BackendOperationResult<McpGrantDto>.Rejected(new(BackendErrorCode.SessionConflict, "此实例已有本机 MCP 工程，请先断开原连接。"));
-            if (input.AllowEdit && _grants.Values.Any(g => g.Project == id && g.AllowEdit))
-                return BackendOperationResult<McpGrantDto>.Rejected(new(BackendErrorCode.SessionConflict, "此工程已有可编辑的 Agent 授权。"));
-            if (_grants.Values.Count(g => g.Owner == owner) >= 8)
-                return BackendOperationResult<McpGrantDto>.Rejected(new(BackendErrorCode.ResourceQuotaExceeded, "请先撤销不再使用的 Agent 授权。"));
-            McpGrantDto descriptor = new(Guid.NewGuid().ToString("N"), id, input.AllowEdit, false,
-                input.Local ? DateTimeOffset.MaxValue : clock.GetUtcNow().AddHours(4), 0,
-                Local: input.Local, AllowLibrary: input.AllowLibrary, Endpoint: input.Local ? endpoint : null);
-            _grants.Add(descriptor.GrantId, new(owner, epoch, descriptor));
-            return BackendOperationResult<McpGrantDto>.Success(descriptor);
+            int port = input.Port ?? listener.Port;
+            long? epoch;
+            bool idle;
+            lock (_gate)
+            {
+                Prune();
+                epoch = clients.ActiveDelegationEpoch(owner);
+                if (epoch is null || !projects.TryGet(owner, id, out _))
+                    return BackendOperationResult<Issued>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
+                if (input.Local && _grants.Values.Any(g => g.Local))
+                    return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.SessionConflict, "此实例已有本机 MCP 工程，请先断开原连接。"));
+                if (input.AllowEdit && _grants.Values.Any(g => g.Project == id && g.AllowEdit))
+                    return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.SessionConflict, "此工程已有可编辑的 Agent 授权。"));
+                if (_grants.Values.Count(g => g.Owner == owner) >= 8)
+                    return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.ResourceQuotaExceeded, "请先撤销不再使用的 Agent 授权。"));
+                idle = _grants.Count == 0;
+            }
+            if (idle && listener.Listening) await listener.CloseAsync().ConfigureAwait(false);
+            if (await listener.OpenAsync(port).ConfigureAwait(false) is { } error)
+                return BackendOperationResult<Issued>.Rejected(error);
+            lock (_gate)
+            {
+                if (listener.Stopping || clients.ActiveDelegationEpoch(owner) != epoch || !projects.TryGet(owner, id, out _))
+                    return BackendOperationResult<Issued>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
+                string endpoint = FormattableString.Invariant($"http://127.0.0.1:{port}/mcp");
+                McpGrantDto descriptor = new(Guid.NewGuid().ToString("N"), id, input.AllowEdit, false,
+                    input.Local ? DateTimeOffset.MaxValue : clock.GetUtcNow().AddHours(4), 0,
+                    Local: input.Local, AllowLibrary: input.AllowLibrary, Endpoint: input.Local ? endpoint : null);
+                _grants.Add(descriptor.GrantId, new(owner, epoch.Value, descriptor));
+                return BackendOperationResult<Issued>.Success(new(descriptor, endpoint));
+            }
         }
+        finally { _lifecycle.Release(); }
+    }
+
+    // GET /status is not a heartbeat. Expired leases, closed projects and Agent-initiated
+    // detaches must release the port even when the GUI has stopped polling.
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+                if (listener.Listening) await CloseIfIdleAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await _lifecycle.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                lock (_gate) _grants.Clear();
+                await listener.CloseAsync().ConfigureAwait(false);
+            }
+            finally { _lifecycle.Release(); }
+        }
+    }
+
+    public async Task CloseIfIdleAsync()
+    {
+        await _lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (_gate)
+            {
+                Prune();
+                if (_grants.Count != 0) return;
+            }
+            await listener.CloseAsync().ConfigureAwait(false);
+        }
+        finally { _lifecycle.Release(); }
     }
 
     public McpStatusResponse Status(string owner)
@@ -80,7 +144,7 @@ internal sealed class McpGrants(ProjectSessionRegistry projects, ClientRegistry 
         lock (_gate)
         {
             Prune();
-            return new([.. _grants.Values.Where(g => g.Owner == owner).Select(g => g.Snapshot())]);
+            return new([.. _grants.Values.Where(g => g.Owner == owner).Select(g => g.Snapshot())], Port: listener.Port);
         }
     }
 

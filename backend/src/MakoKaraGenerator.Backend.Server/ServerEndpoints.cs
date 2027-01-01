@@ -29,7 +29,7 @@ internal static partial class ServerEndpoints
                 context.Response.Headers.XContentTypeOptions = "nosniff";
                 if (context.Request.Path.StartsWithSegments("/mcp"))
                 {
-                    await ServeMcpAsync(context, next, app.Lifetime.ApplicationStopping);
+                    await WriteError(context, new(BackendErrorCode.InvalidRequest, "此端口不提供 MCP 服务。"), 404);
                     return;
                 }
                 if (originAllowed)

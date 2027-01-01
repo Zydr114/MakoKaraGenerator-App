@@ -6,7 +6,7 @@ namespace MakoKaraGenerator.Backend.Contracts;
 public sealed record McpGrantDto(string GrantId, string ProjectSessionId, bool AllowEdit, bool Attached,
     DateTimeOffset ExpiresAtUtc, int CheckpointCount, bool Paused = false, string? LastEditRevision = null,
     bool Local = false, bool AllowLibrary = false, string? Endpoint = null, string? ActiveRoundId = null,
-    bool AllowSave = false);
+    bool AllowSave = false, bool AllowNetwork = false);
 
 /// <summary>当前客户端可管理的授权列表。</summary>
 public sealed record McpStatusResponse(McpGrantDto[] Grants, string ProtocolVersion = BackendProtocol.Version, int Port = 27643);
@@ -15,7 +15,8 @@ public sealed record McpStatusResponse(McpGrantDto[] Grants, string ProtocolVers
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record McpCreateGrantRequest([property: JsonRequired] string ProjectSessionId,
     [property: JsonRequired] bool AllowEdit, [property: JsonRequired] RequestMetadataDto Metadata,
-    bool Local = false, bool AllowLibrary = false, int? Port = null, bool AllowSave = false, string? SaveTargetHandleId = null);
+    bool Local = false, bool AllowLibrary = false, int? Port = null, bool AllowSave = false, string? SaveTargetHandleId = null,
+    bool AllowNetwork = false);
 
 /// <summary>显式设置写入暂停状态，读取和当前绑定不受影响。</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

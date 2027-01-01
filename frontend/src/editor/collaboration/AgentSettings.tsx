@@ -20,6 +20,7 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
   const port = Number(portText);
   const validPort = /^\d{4,5}$/.test(portText) && port >= 1024 && port <= 65535;
   const [allowLibrary, setAllowLibrary] = useState(false);
+  const [allowNetwork, setAllowNetwork] = useState(false);
   const [allowSave, setAllowSave] = useState(false);
   const [target, setTarget] = useState<{ handleId: string; displayPath: string }>();
   const [picking, setPicking] = useState(false);
@@ -49,10 +50,12 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
   const create = async (local: boolean) => {
     if (!validPort || picking || missingTarget) return;
     const result = await store.create(edit, local, edit && allowLibrary, port,
-      edit && allowSave ? { allowSave: true, ...(target && { saveTargetHandleId: target.handleId }) } : undefined);
+      edit && allowSave ? { allowSave: true, ...(target && { saveTargetHandleId: target.handleId }) } : undefined,
+      edit && allowLibrary && allowNetwork);
     if (result) {
       if (!result.grant.local && result.token) setReceipt(result);
       clearSave();
+      setAllowNetwork(false);
       setPortDraft(undefined);
       setAllowLibrary(false);
     }
@@ -78,13 +81,16 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
         </div>
         <Switch label="允许编辑当前工程" checked={edit} onChange={value => {
           setAllowEdit(value);
-          if (!value) { setAllowLibrary(false); clearSave(); }
+          if (!value) { setAllowLibrary(false); setAllowNetwork(false); clearSave(); }
         }} disabled={!canEdit || state.busy || !!issued}
           description={summary.isReadOnly ? '当前工程以只读方式打开。' : hasWriter
             ? '此工程已有可编辑授权。更换编辑者前，请先撤销该授权。'
             : 'Agent 将直接修改当前工程。每轮开始前会创建恢复点。'} />
-        {session.supports('mcp.authoring') && <Switch label="允许效果包与模板库" checked={edit && allowLibrary} onChange={setAllowLibrary}
-          disabled={!edit || state.busy || !!issued} description="需同时允许编辑。Agent 可导入效果包，管理共享模板和个人脚本配置。" />}
+        {session.supports('mcp.authoring') && <Switch label="允许效果包与模板库" checked={edit && allowLibrary} onChange={value => {
+            setAllowLibrary(value);
+            if (!value) setAllowNetwork(false);
+          }}
+          disabled={!edit || state.busy || !!issued} description="需同时允许编辑。Agent 可导入效果包，管理共享模板、个人脚本配置和本机音频模型。" />}
         {session.supports('mcp.save') && <>
           <Switch label="允许保存工程" checked={edit && allowSave} onChange={value => value ? setAllowSave(true) : clearSave()}
             disabled={!edit || state.busy || !!issued || picking || (!summary.hasPath && !window.makoDesktopFiles)}
@@ -99,6 +105,9 @@ export function AgentSettings({ session, store }: { session: EditorSession; stor
               onPress={() => setTarget(undefined)}>使用当前位置</Button>}
           </div>}
         </>}
+        {session.supports('mcp.network') && edit && allowLibrary && <Switch
+          label="允许访问官方效果市场和模型源" checked={allowNetwork} onChange={setAllowNetwork}
+          disabled={state.busy || !!issued} description="可在线搜索、获取效果包和下载内置音频模型。可能产生较大流量。" />}
         {issued ? <Credential key={receipt.grant.grantId} receipt={receipt} onDismiss={() => setReceipt(undefined)} /> : (
           <div className="mcp-row">
             {supportsLocal && <Button variant="filled" icon="link" isDisabled={!validPort || picking || missingTarget || state.status !== 'ready' || state.busy || busy}

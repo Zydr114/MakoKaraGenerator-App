@@ -15,7 +15,7 @@ vi.mock('../../src/editor/shell/StatusChip', () => ({ StatusChip: () => null }))
 const status = (...grants: McpGrantDto[]): McpStatusResponse => ({ protocolVersion: '1', port: 27643, grants });
 const grant = (overrides: Partial<McpGrantDto> = {}): McpGrantDto => ({
   projectSessionId: 'p', grantId: 'grant-001', allowEdit: false, attached: false, checkpointCount: 0, paused: false,
-  local: false, allowLibrary: false, allowSave: false,
+  local: false, allowLibrary: false, allowSave: false, allowNetwork: false,
   expiresAtUtc: new Date(Date.now() + 60_000).toISOString(), ...overrides,
 });
 const token = 'mcp-secret-credential';
@@ -244,6 +244,23 @@ it('用户可改成只读，恢复默认端口不触发授权', async () => {
   await act(async () => { document.querySelector<HTMLInputElement>('.app-settings input[role=switch]')!.click(); });
   await click('开启本机 MCP');
   expect(mcp.createGrant).toHaveBeenCalledWith('p', false, { local: true, allowLibrary: false, port: 27643 });
+});
+
+it('访问官方源需主动选择，关闭库权限后重新勾选会清空联网授权', async () => {
+  await watch();
+  await settings(session());
+  const switches = () => document.querySelectorAll<HTMLInputElement>('.app-settings input[role=switch]');
+  await act(async () => { switches()[1]!.click(); });
+  expect(switches()[3]!.checked).toBe(false);
+  await act(async () => { switches()[3]!.click(); });
+  await act(async () => { switches()[1]!.click(); });
+  await act(async () => { switches()[1]!.click(); });
+  expect(switches()[3]!.checked).toBe(false);
+  await act(async () => { switches()[3]!.click(); });
+  await click('开启本机 MCP');
+  expect(mcp.createGrant).toHaveBeenCalledWith('p', true, {
+    local: true, allowLibrary: true, allowNetwork: true, port: 27643,
+  });
 });
 
 it('未保存工程须主动选择保存目标，取消选择不会授权，句柄不显示在授权列表', async () => {

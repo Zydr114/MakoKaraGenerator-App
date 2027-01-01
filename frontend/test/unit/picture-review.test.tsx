@@ -27,7 +27,7 @@ vi.mock('../../src/editor/ui/dialogs', () => ({ confirmAction: async () => true 
 
 const grant: McpGrantDto = {
   projectSessionId: 'p', grantId: 'g', allowEdit: true, attached: true, checkpointCount: 0, paused: false,
-  local: true, allowLibrary: true, allowSave: false, expiresAtUtc: new Date(0).toISOString(),
+  local: true, allowLibrary: true, allowSave: false, allowNetwork: false, expiresAtUtc: new Date(0).toISOString(),
 };
 const round: ReviewRoundDto = {
   roundId: 'r', projectRevision: revision('7'), reviewRevision: revision('1'), state: 'pending',

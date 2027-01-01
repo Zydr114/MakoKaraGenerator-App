@@ -172977,9 +172977,41 @@
         "local": false,
         "allowLibrary": false,
         "allowSave": true,
+        "allowNetwork": false,
         "activeRoundId": "r1",
         "lastEditRevision": "7",
         "saveTargetHandleId": "h"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-network",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowLibrary": true,
+        "allowNetwork": true
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-network-needs-library",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowNetwork": true
       },
       "valid": false
     },
@@ -173029,6 +173061,7 @@
           "local": true,
           "allowLibrary": false,
           "allowSave": false,
+          "allowNetwork": false,
           "endpoint": "http://127.0.0.1:12345/mcp"
         },
         "token": "",
@@ -173052,6 +173085,7 @@
           "local": true,
           "allowLibrary": false,
           "allowSave": false,
+          "allowNetwork": false,
           "endpoint": "http://127.0.0.1:12345/mcp"
         },
         "token": "synthetic-example",
@@ -173077,6 +173111,7 @@
             "local": true,
             "allowLibrary": false,
             "allowSave": false,
+            "allowNetwork": false,
             "endpoint": "http://127.0.0.1:12345/mcp"
           }
         ],
@@ -173097,7 +173132,8 @@
         "paused": false,
         "local": true,
         "allowLibrary": false,
-        "allowSave": false
+        "allowSave": false,
+        "allowNetwork": false
       },
       "valid": false
     },
@@ -173166,7 +173202,8 @@
           "paused": false,
           "local": false,
           "allowLibrary": false,
-          "allowSave": false
+          "allowSave": false,
+          "allowNetwork": false
         },
         "token": "synthetic-example",
         "endpoint": "http://127.0.0.1:12345/mcp",
@@ -173188,7 +173225,8 @@
           "paused": false,
           "local": false,
           "allowLibrary": false,
-          "allowSave": false
+          "allowSave": false,
+          "allowNetwork": false
         },
         "token": "",
         "endpoint": "http://127.0.0.1:12345/mcp",
@@ -173212,7 +173250,8 @@
             "paused": false,
             "local": false,
             "allowLibrary": false,
-            "allowSave": false
+            "allowSave": false,
+            "allowNetwork": false
           }
         ],
         "protocolVersion": "1"
@@ -173296,6 +173335,7 @@
             "local": false,
             "allowLibrary": false,
             "allowSave": false,
+            "allowNetwork": false,
             "activeRoundId": "r1",
             "lastEditRevision": "7"
           }
@@ -173318,6 +173358,7 @@
         "local": false,
         "allowLibrary": false,
         "allowSave": false,
+        "allowNetwork": false,
         "activeRoundId": "r1",
         "lastEditRevision": "-1"
       },
@@ -173337,6 +173378,7 @@
         "local": false,
         "allowLibrary": false,
         "allowSave": false,
+        "allowNetwork": false,
         "activeRoundId": "r1",
         "lastEditRevision": 7
       },
@@ -173356,6 +173398,7 @@
         "local": false,
         "allowLibrary": false,
         "allowSave": false,
+        "allowNetwork": false,
         "activeRoundId": "r1",
         "lastEditRevision": null
       },
@@ -173387,7 +173430,8 @@
             "paused": false,
             "local": false,
             "allowLibrary": false,
-            "allowSave": false
+            "allowSave": false,
+            "allowNetwork": false
           }
         ],
         "protocolVersion": "1",
@@ -173412,6 +173456,7 @@
             "local": false,
             "allowLibrary": false,
             "allowSave": false,
+            "allowNetwork": false,
             "token": "synthetic-example"
           }
         ],
@@ -173435,7 +173480,8 @@
             "paused": false,
             "local": false,
             "allowLibrary": false,
-            "allowSave": false
+            "allowSave": false,
+            "allowNetwork": false
           }
         ],
         "protocolVersion": "1"
@@ -178139,5 +178185,5 @@
       }
     }
   ],
-  "contractVersion": "1.93.0"
+  "contractVersion": "1.94.0"
 }

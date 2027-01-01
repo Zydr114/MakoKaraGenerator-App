@@ -115,10 +115,10 @@ describe('冻结合同', () => {
   });
 });
 
-describe('MCP 工程授权合同（1.93.0）', () => {
+describe('MCP 工程授权合同（1.94.0）', () => {
   const grant: McpGrantDto = {
     grantId: 'grant-example', projectSessionId: 'project-example', allowEdit: false, attached: false,
-    expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0, paused: false, local: false, allowLibrary: false, allowSave: false,
+    expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0, paused: false, local: false, allowLibrary: false, allowSave: false, allowNetwork: false,
   };
 
   it('要求显式选择工程和编辑权限，调用者不能替换授权人', () => {
@@ -131,6 +131,9 @@ describe('MCP 工程授权合同（1.93.0）', () => {
       requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/McpCreateGrantRequest' } } } },
     });
     expect(contract.validateNamed('McpCreateGrantRequest', request)).toEqual([]);
+    const network = { ...request, allowEdit: true, allowNetwork: true };
+    expect(contract.validateNamed('McpCreateGrantRequest', network)).not.toEqual([]);
+    expect(contract.validateNamed('McpCreateGrantRequest', { ...network, allowLibrary: true })).toEqual([]);
     const write = { ...request, allowEdit: true, allowSave: true, saveTargetHandleId: 'h' };
     expect(contract.validateNamed('McpCreateGrantRequest', write)).toEqual([]);
     expect(contract.validateNamed('McpCreateGrantRequest', { ...write, allowSave: false })).not.toEqual([]);
@@ -199,7 +202,7 @@ describe('MCP 工程授权合同（1.93.0）', () => {
   });
 });
 
-describe('工程审片合同（1.93.0）', () => {
+describe('工程审片合同（1.94.0）', () => {
   const path = '/api/v1/project-sessions/p1/collaboration';
   const note: ReviewNoteDto = {
     annotationId: 'n1', intent: 'change', scope: 'region', frameIndex: 0, text: '向上移动字幕。',

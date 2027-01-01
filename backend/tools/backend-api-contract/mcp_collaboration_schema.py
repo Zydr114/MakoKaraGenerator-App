@@ -22,7 +22,7 @@ def _grants(schemas):
     grant = schemas["McpGrantDto"]
     fields = grant["properties"]
     if set(fields) != {"grantId", "projectSessionId", "allowEdit", "attached", "expiresAtUtc", "checkpointCount",
-                       "paused", "lastEditRevision", "local", "allowLibrary", "allowSave", "endpoint", "activeRoundId"} or (
+                       "paused", "lastEditRevision", "local", "allowLibrary", "allowSave", "allowNetwork", "endpoint", "activeRoundId"} or (
             set(schemas["McpStatusResponse"]["properties"]) != {"grants", "protocolVersion", "port"}):
         raise ValueError("Unreviewed MCP grant status fields")
     for name in ("McpGrantDto", "McpStatusResponse", "McpCreateGrantResponse"):
@@ -33,6 +33,10 @@ def _grants(schemas):
             "if": {"required": [flag], "properties": {flag: {"const": True}}},
             "then": {"properties": {"allowEdit": {"const": True}}},
         } for flag in ("allowLibrary", "allowSave")]
+        schemas[name]["allOf"].append({
+            "if": {"required": ["allowNetwork"], "properties": {"allowNetwork": {"const": True}}},
+            "then": {"required": ["allowLibrary"], "properties": {"allowLibrary": {"const": True}}},
+        })
     request = schemas["McpCreateGrantRequest"]
     request["properties"]["saveTargetHandleId"].update(pattern=r"\S", minLength=1)
     request["allOf"].append({

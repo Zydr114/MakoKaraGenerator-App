@@ -8,7 +8,7 @@ def fixtures():
     create = dict(projectSessionId="project-example", allowEdit=False, metadata=metadata)
     grant = dict(grantId="grant-example", projectSessionId=create["projectSessionId"], allowEdit=False,
                  attached=False, expiresAtUtc="2027-01-01T04:00:00Z", checkpointCount=0, paused=False,
-                 local=False, allowLibrary=False, allowSave=False)
+                 local=False, allowLibrary=False, allowSave=False, allowNetwork=False)
     receipt = dict(grant=grant, token="synthetic-example", endpoint="http://127.0.0.1:12345/mcp", protocolVersion="1")
     local = dict(grant, local=True, endpoint=receipt["endpoint"], expiresAtUtc="9999-12-31T23:59:59.9999999+00:00")
     status = dict(port=12345, grants=[dict(grant, attached=True)], protocolVersion="1")
@@ -27,6 +27,8 @@ def fixtures():
             ("save-needs-edit", "McpCreateGrantRequest", dict(create, allowSave=True), False),
             ("handle-needs-save", "McpCreateGrantRequest", dict(create, allowEdit=True, saveTargetHandleId="h"), False),
             ("hidden-handle", "McpGrantDto", dict(edited, allowSave=True, saveTargetHandleId="h"), False),
+            ("network", "McpCreateGrantRequest", dict(create, allowEdit=True, allowLibrary=True, allowNetwork=True), True),
+            ("network-needs-library", "McpCreateGrantRequest", dict(create, allowEdit=True, allowNetwork=True), False),
             ("local-library", "McpCreateGrantRequest", dict(create, local=True, allowEdit=True, allowLibrary=True), True),
             ("library-needs-edit", "McpCreateGrantRequest", dict(create, allowLibrary=True), False),
             ("local-receipt", "McpCreateGrantResponse", dict(receipt, grant=local, token=""), True),

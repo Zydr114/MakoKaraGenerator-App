@@ -16,6 +16,7 @@ internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto gra
     public DelegatedSaveTarget? SaveTarget => saveTarget;
     public bool AllowSave => grant.AllowSave && SaveTarget is not null;
     public bool Local => grant.Local;
+    public bool AllowNetwork => grant.AllowNetwork;
     public bool AllowLibrary => grant.AllowLibrary;
     public DateTimeOffset Expires => grant.ExpiresAtUtc;
     public string BindingId { get; } = Guid.NewGuid().ToString("N");
@@ -45,7 +46,7 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
     public async Task<BackendOperationResult<McpCreateGrantResponse>> CreateAsync(string owner, McpCreateGrantRequest input)
     {
         var receipt = await projects.Receipts.ExecuteAsync(owner, input.Metadata, "POST /api/v1/mcp/grants",
-            new { input.ProjectSessionId, input.AllowEdit, input.AllowLibrary, input.Local, input.Port, input.AllowSave, input.SaveTargetHandleId },
+            new { input.ProjectSessionId, input.AllowEdit, input.AllowLibrary, input.Local, input.Port, input.AllowSave, input.SaveTargetHandleId, input.AllowNetwork },
             () => IssueAsync(owner, input)).ConfigureAwait(false);
         if (receipt.Error is { } error) return BackendOperationResult<McpCreateGrantResponse>.Rejected(error);
         var (descriptor, endpoint) = receipt.Response!;
@@ -57,6 +58,8 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
         string id = input.ProjectSessionId;
         if (input.Port is < 1024 or > 65535)
             return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "MCP 端口范围为 1024 至 65535。", "port"));
+        if (input.AllowNetwork && !input.AllowLibrary)
+            return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "访问官方效果市场与内置模型源需要库权限。", "allowNetwork"));
         if (input.AllowLibrary && !input.AllowEdit)
             return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "效果包和模板库权限需要先开启编辑。"));
         if (input.AllowSave && !input.AllowEdit || input.SaveTargetHandleId is not null &&
@@ -107,7 +110,8 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
                 string endpoint = FormattableString.Invariant($"http://127.0.0.1:{port}/mcp");
                 McpGrantDto descriptor = new(Guid.NewGuid().ToString("N"), id, input.AllowEdit, false,
                     input.Local ? DateTimeOffset.MaxValue : clock.GetUtcNow().AddHours(4), 0,
-                    Local: input.Local, AllowLibrary: input.AllowLibrary, Endpoint: input.Local ? endpoint : null, AllowSave: input.AllowSave);
+                    Local: input.Local, AllowLibrary: input.AllowLibrary, Endpoint: input.Local ? endpoint : null, AllowSave: input.AllowSave,
+                    AllowNetwork: input.AllowNetwork);
                 _grants.Add(descriptor.GrantId, new(owner, epoch.Value, descriptor, saveTarget));
                 return BackendOperationResult<Issued>.Success(new(descriptor, endpoint));
             }

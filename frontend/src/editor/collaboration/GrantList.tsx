@@ -27,6 +27,7 @@ export function GrantList({ store, state, attachedOnly = false }: {
                     ? <Tag tone="warn">写入已暂停</Tag>
                     : <strong>{grant.allowEdit ? '可编辑' : '只读'}</strong>}
                   {grant.allowLibrary && <Tag>效果包与模板库</Tag>}
+                  {grant.allowNetwork && <Tag>官方源联网</Tag>}
                   {grant.allowSave && <Tag>可保存工程</Tag>}
                   {grant.local ? <span>本机 MCP</span> : <span title={grant.grantId}>…{grant.grantId.slice(-8)}</span>}
                 </div>

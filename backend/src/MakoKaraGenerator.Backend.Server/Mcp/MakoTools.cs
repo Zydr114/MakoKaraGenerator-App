@@ -52,7 +52,7 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
         var review = (await reviews.OpenAsync(grant.Owner, grant.Project).ConfigureAwait(false))?.Journal.ForAgent();
         return Output(new
         {
-            bindingId, grant.AllowEdit, grant.AllowLibrary, grant.AllowSave, grant.Local, expiresAtUtc = grant.Expires, grant.CheckpointCount, grant.Round,
+            bindingId, grant.AllowEdit, grant.AllowLibrary, grant.AllowSave, grant.AllowNetwork, grant.Local, expiresAtUtc = grant.Expires, grant.CheckpointCount, grant.Round,
             grant.Paused, grant.LastEditRevision,
             skill = introduce ? MakoMcpSkills.Introduction : null,
             review = review is null ? null : new

@@ -1,5 +1,6 @@
 *.cs text eol=lf
 *.sh text eol=lf
+cli-version.txt text eol=lf
 *.py text eol=lf
 *.br binary
 *.png binary

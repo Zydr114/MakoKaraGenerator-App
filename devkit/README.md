@@ -2,6 +2,21 @@
 
 `mkfx` 是面向 `.mkfx` 包格式 3 的无头 CLI。Linux x64 和 Windows x64 单文件版本包含资源圆体 700 与 .NET 10 脚本编译参考集。开发效果无需启动 GUI 或 MCP，运行已发布的 CLI 无需另装 .NET SDK。App 安装与运行也不依赖 CLI。
 
+## 按需安装
+
+只需在准备制作效果包的机器上运行安装脚本。在本仓库根目录，Linux x64 执行 `bash devkit/scripts/install.sh`，Windows x64 在 PowerShell 执行 `.\devkit\scripts\install.ps1`。安装完成后运行 `mkfx --version` 和 `mkfx doctor --json`。脚本仅安装 CLI，不更改 App 配置。
+
+默认版本由 [CLI 版本索引](scripts/cli-version.txt) 决定。旧标签 `vX.Y.Z` 取自原 DevKit 仓库，独立标签 `mkfx-vX.Y.Z` 取自主仓库。安装脚本不会使用 App 的 Latest 或 Nightly。索引当前指向原仓库的 `v0.3.0`，需要下文 `sdk.api.2.10.r1` 等扩展时请从当前源码构建。只在对应 CLI 归档与 `SHA256SUMS.txt` 可用后更新索引。使用可信下载源，校验记录缺失、重复或摘要不符均会中止安装。
+
+| 选项 | Linux 环境变量 | PowerShell 参数 |
+| --- | --- | --- |
+| 指定版本或回退 | `MKFX_VERSION` | `-Version` |
+| 指定目标目录 | `MKFX_INSTALL_DIR` | `-InstallDir` |
+| 下载镜像前缀 | `MKFX_MIRROR` | `-Mirror` |
+| 自定义仓库 | `MKFX_REPO` | `-Repo` |
+
+Linux 默认安装到 `~/.local/bin`，按需将该目录加入 PATH。Windows 默认安装到 `%LOCALAPPDATA%\Programs\mkfx-cli` 并更新用户 PATH，指定 `-NoPath` 可跳过环境变量变更。
+
 ## 从源码构建
 
 安装与 [backend/global.json](../backend/global.json) 匹配的 .NET 10 SDK 后，从仓库根目录执行下列命令。使用 Windows 时将 RID 换成 `win-x64`。所有构建产物写在 `.local/devkit/`。

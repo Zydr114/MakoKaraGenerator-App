@@ -137,6 +137,8 @@ async function review(page, remote, bindingId, published) {
   const text = '这一段请向上移动';
   const selected = { scope: '.review-note[data-selected]', timeout: 10_000 };
   await ui.fill(page, '批注内容', text, selected);
+  step = '核对当前帧歌词几何与批注的实际关联';
+  await page.waitFor(`document.querySelector('.review-note[data-selected] small')?.textContent === '歌词行 · 测试'`, step, 15_000);
   step = '在第 3 帧设置终点，核对区间色带包含首尾三帧';
   for (const n of [2, 3]) {
     await ui.click(page, 'button', '下一帧', controls);
@@ -172,7 +174,7 @@ async function review(page, remote, bindingId, published) {
   const [note] = result.notes;
   assert(result.state === 'submitted' && result.submittedReviewRevision && result.notes.length === 1);
   assert.equal(result.preview.artifactId, preview.artifactId);
-  assert(note.frameIndex === 1 && note.timeUs === '33333' && note.scope === 'region' && note.text === text);
+  assert(note.frameIndex === 1 && note.timeUs === '33333' && note.scope === 'line' && note.text === text);
   assert(note.endFrameIndex === 3 && note.endTimeUs === '100000');
   for (const [key, expected] of Object.entries({ x: 0.2, y: 0.4, width: 0.5, height: 0.25 }))
     assert(Math.abs(note.region[key] - expected) < 0.01);
@@ -189,6 +191,8 @@ async function takeOver(page, remote, bindingId, feedback) {
   const { primaryBranchId: branchId } = await remote.call('mako_project_read', { ...base, view: 'branches' });
   const { lines } = await remote.call('mako_project_read', { ...base, branchId, view: 'lyrics' });
   assert(branchId && lines.length === 1 && lines[0].id);
+  assert.equal(feedback.notes[0].branchId, branchId);
+  assert.equal(feedback.notes[0].lineId, lines[0].id);
   const { roundId } = await remote.call('mako_round_begin', { ...base, operationId: 'second',
     parentRoundId: feedback.roundId, submittedReviewRevision: feedback.submittedReviewRevision });
   await waitForEditing(page);
@@ -351,4 +355,4 @@ try {
     if (!process.exitCode) assert.equal(launcher.exitCode, 0, '启动器未正常退出');
   }
 }
-if (!process.exitCode) console.log('桌面协作通过，覆盖独立端口、免令牌连接、快照送审、区间框选、时间轴定位、两端回读、暂停接管、跨帧率对比和拒绝关闭。');
+if (!process.exitCode) console.log('桌面协作通过，覆盖独立端口、免令牌连接、快照送审、区间框选、同帧歌词匹配、时间轴定位、两端回读、暂停接管、跨帧率对比和拒绝关闭。');

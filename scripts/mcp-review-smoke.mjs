@@ -1,6 +1,6 @@
 // node scripts/mcp-review-smoke.mjs — 仅使用本次启动的独立 Electron、工程和后端。
 // 不接管已有实例，不读取系统剪贴板，不在日志中输出页面内容、启动配置、MCP 地址或令牌。
-// 可选 MAKO_REVIEW_SCREENSHOT=1 仅将两轮隔离工程的批注页和对比页截图保存至本次会话目录。
+// 可选 MAKO_REVIEW_SCREENSHOT=1 仅将隔离工程的批注、对比和接管请求截图保存至本次会话目录。
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -303,6 +303,24 @@ async function smoke() {
     operationId: 'publish', renderBackend: 'cpu' });
   const feedback = await review(page, remote, bindingId, published);
   await takeOver(page, remote, bindingId, feedback);
+  step = '恢复写入并拒绝关闭请求';
+  await ui.click(page, 'button', '恢复写入', { scope: '.annotation-bar' });
+  await ui.wait(page, 'button', '暂停接管', { scope: '.annotation-bar' });
+  const current = await remote.call('mako_status', { bindingId });
+  assert(!current.paused && current.review.state === 'approved');
+  const request = await remote.call('mako_request_user', {
+    bindingId, expectedRevision: current.project.projectRevision, action: 'close', operationId: 'request-close',
+  });
+  const scope = '.agent-request[aria-label="Agent 请求"]';
+  await ui.wait(page, 'button', '拒绝', { scope, timeout: 15_000 });
+  await screenshot(page, 'request.png');
+  await ui.click(page, 'button', '拒绝', { scope });
+  await page.waitFor(`!document.querySelector('${scope}')`, step, 15_000);
+  const kept = await remote.call('mako_status', { bindingId });
+  assert.equal(kept.lastUserResponse.requestId, request.requestId);
+  assert.equal(kept.lastUserResponse.accepted, false);
+  assert(!kept.pendingRequest && !kept.paused);
+  assert.deepEqual(kept.project, current.project);
   step = '关闭授权和测试工程';
   await openSettings(page);
   await ui.click(page, 'button', '关闭本机 MCP', settings);
@@ -330,4 +348,4 @@ try {
     if (!process.exitCode) assert.equal(launcher.exitCode, 0, '启动器未正常退出');
   }
 }
-if (!process.exitCode) console.log('桌面协作通过，覆盖独立端口、免令牌连接、快照送审、区间框选、时间轴定位、两端回读、暂停接管和跨帧率对比。');
+if (!process.exitCode) console.log('桌面协作通过，覆盖独立端口、免令牌连接、快照送审、区间框选、时间轴定位、两端回读、暂停接管、跨帧率对比和拒绝关闭。');

@@ -16,13 +16,14 @@ public sealed class LyricsImportEditUseCaseTests
     [Theory]
     [InlineData("song.lrc", "[00:01.00]你好\n", "lrc.plain")]
     [InlineData("song.lrc", "[00:01.00]<00:01.00>你<00:01.50>好\n", "lrc.enhanced")]
+    [InlineData("song.krl", "【@甲】[0:01]你[0:02]好[0:03]", "krl")]
     [InlineData("song.txt", "你好\n", "text.plain")]
     [InlineData("song.srt", "1\n00:00:01,000 --> 00:00:03,000\n你好\n", "srt")]
     [InlineData("song.vtt", "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n你好\n", "vtt")]
     [InlineData("song.ass", "[Script Info]\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\k50}你{\\k50}好\n", "ass")]
     [InlineData("song.txt", "#TITLE:x\n#ARTIST:y\n#BPM:30\n#GAP:1000\n: 0 4 60 你\n: 4 2 62 好\n", "ustar")]
     [InlineData("song.ttml", "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div><p begin=\"00:00:01.000\" end=\"00:00:03.000\"><span begin=\"00:00:01.000\" end=\"00:00:02.000\">你</span><span begin=\"00:00:02.000\" end=\"00:00:03.000\">好</span></p></div></body></tt>", "ttml")]
-    public void 八种格式沿原注册表检测和准备保留真实文档与完整报告(string fileName, string content, string importerId)
+    public void 各格式沿原注册表检测和准备保留真实文档与完整报告(string fileName, string content, string importerId)
     {
         var source = Source(content, fileName);
         var detection = LyricsImportEditUseCase.Detect(source);
@@ -34,6 +35,75 @@ public sealed class LyricsImportEditUseCaseTests
         Assert.Equal(result.Document.TokenCount, result.Report.TokenCount);
         Assert.Equal(detection.Reason, result.Report.DetectionReason);
         Assert.Equal(detection.IsAmbiguous, result.Report.IsFormatAmbiguous);
+    }
+
+    [Theory]
+    [InlineData("existing")]
+    [InlineData("newBranch")]
+    [InlineData("allSources")]
+    public void Krl按名称复用唯一角色_同名歧义只新增一次_整份导入一次撤销(string destination)
+    {
+        Project original = Project.Create("原工程") with
+        {
+            Performers = [
+                PerformerDefinition.Create("丙", "甲", new(4, 5, 6)),
+                PerformerDefinition.Create("b1", "乙", RgbaColor.Black),
+                PerformerDefinition.Create("b2", "乙", RgbaColor.White),
+            ],
+        };
+        var workspace = ProjectWorkspace.Adopt(original);
+        var prepared = LyricsImportEditUseCase.Prepare(Source(
+            "【@甲】[0:1]东【@乙+丙】西[0:2]\n[0:3]南[0:4]【@未使用】", "test.krl"), new());
+        var baseline = destination == "existing"
+            ? new LyricsImportEditBaseline(workspace, workspace.Generation, "primary", original.Lyrics.PrimaryBranch)
+            : new LyricsImportEditBaseline(workspace, workspace.Generation, null, ExpectedLyrics: original.Lyrics);
+        var snapshot = LyricsImportEditUseCase.Capture(workspace);
+        var candidate = destination == "allSources"
+            ? LyricsImportEditUseCase.PrepareImportAllCandidate(snapshot, baseline, prepared)
+            : LyricsImportEditUseCase.PrepareImportCandidate(snapshot, baseline, prepared, destination == "newBranch" ? "新来源" : null);
+        Assert.Same(original, workspace.Project);
+        var result = LyricsImportEditUseCase.CommitCandidate(workspace, candidate);
+        Assert.True(result.Accepted, result.Error?.Detail);
+        var roster = result.Project.Performers;
+        Assert.Equal(["甲", "乙", "乙", "乙", "丙"], roster.Select(p => p.Name));
+        Assert.Equal(original.Performers.AsEnumerable(), roster.Take(3));
+        Assert.Equal(5, roster.Select(p => p.Id).Distinct().Count());
+        Assert.NotEqual(roster[3].Color, roster[4].Color);
+        var lines = result.Project.Lyrics.Branches.Single(b => b.Id == result.SelectedBranchId).Lines;
+        Assert.Equal("丙", Assert.Single(lines[0].Tokens[0].PerformerIds!.Value));
+        Assert.Equal<string>([roster[3].Id, roster[4].Id], lines[0].Tokens[1].PerformerIds!.Value);
+        Assert.Equal<string>([roster[3].Id, roster[4].Id], lines[1].PerformerIds!.Value);
+        Assert.Equal(1, workspace.History.UndoCount);
+        Assert.Same(original, workspace.Undo());
+        Assert.Same(result.Project, workspace.Redo());
+    }
+
+    [Fact]
+    public void Krl预检在展开重复的字词标注前拒绝超长角色名和过多角色()
+    {
+        string longName = new('人', PerformerEditUseCase.MaxNameLength + 1);
+        string many = string.Join("+", Enumerable.Range(1, PerformerEditUseCase.MaxPerformers + 1));
+        foreach (string group in new[] { longName, many })
+            Assert.Throws<ArgumentException>(() => LyricsImportEditUseCase.Prepare(
+                Source($"[0:1]甲【@{group}】乙丙[0:2]", "demo.krl"), new()));
+    }
+
+    [Fact]
+    public void Krl名册超限完整拒绝且不留部分歌词或角色()
+    {
+        var original = Project.Create("已有名册") with
+        {
+            Performers = [.. Enumerable.Range(1, PerformerEditUseCase.MaxPerformers - 1)
+                .Select(i => PerformerDefinition.Create($"id-{i}", $"歌手-{i}", RgbaColor.Black))],
+        };
+        var workspace = ProjectWorkspace.Adopt(original);
+        var prepared = LyricsImportEditUseCase.Prepare(Source("【@A+B】[0:1]字[0:2]", "demo.krl"), new());
+        var result = LyricsImportEditUseCase.CommitPrepared(workspace,
+            new(workspace, workspace.Generation, "primary", original.Lyrics.PrimaryBranch), prepared);
+        Assert.False(result.Accepted);
+        Assert.Equal(LyricsImportEditErrorCode.DomainValidationFailed, result.Error!.Code);
+        Assert.Same(original, workspace.Project);
+        Assert.False(workspace.CanUndo);
     }
 
     [Fact]

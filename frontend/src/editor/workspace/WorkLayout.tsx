@@ -55,7 +55,7 @@ export interface WorkLayoutProps {
   /** 底部区：播放条、时间轴等；样式库没有底部区，幕后那一块不往下拼接。 */
   dock?: ReactNode;
   /** 底部区里有时间轴时才能拖高度。 */
-  timeline?: boolean;
+  timeline?: boolean | 'quickEdit';
   status: ReactNode;
   /** 不占位置的东西（对话框）。 */
   children?: ReactNode;
@@ -78,7 +78,7 @@ export function WorkLayout(props: WorkLayoutProps) {
   const linked = flexible && layout.quickPanel === 'linked' && !sizes.inspector && !sizes.pin;
   const { mode, narrow, windowHeight, open, setOpen } = useSidePanels(page, linked);
   const short = page === 'picture' && windowHeight <= 800;
-  const timeline = useTimelineSize(skin.id, page, windowHeight);
+  const timeline = useTimelineSize(skin.id, page, windowHeight, props.timeline === 'quickEdit');
   const [target, setTarget] = useState<HTMLSpanElement | null>(null);
   const hintSlot = useMemo(() => short ? { target, setTarget } : null, [short, target]);
   const left = placement('left', props.left, mode, open);

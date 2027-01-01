@@ -360,7 +360,7 @@ public sealed class PreparedScriptLeaseRetirementTests
         return JsonNode.Parse(handle.PreparedInput!.Input.Envelope.AsSpan(8))!.AsObject()["Root"]!.GetValue<string>();
     }
 
-    private static Project CreateProject(string text, RgbaColor backgroundColor)
+    internal static Project CreateProject(string text, RgbaColor backgroundColor)
     {
         var line = LyricLine.Create(
             "l1",
@@ -374,7 +374,7 @@ public sealed class PreparedScriptLeaseRetirementTests
             LyricsDocument.Create([line]));
     }
 
-    private static async Task<BackendPreparedProjectRuntimeInput> PrepareDetachedAsync(
+    internal static async Task<BackendPreparedProjectRuntimeInput> PrepareDetachedAsync(
         Project project,
         BackendPreparedProjectRuntimeInput? previewBasis = null)
     {

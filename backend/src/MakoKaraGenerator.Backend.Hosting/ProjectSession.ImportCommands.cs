@@ -49,6 +49,12 @@ public sealed partial class ProjectSession
                     var branch = snapshot.Project.Lyrics.Branches.FirstOrDefault(value => value.Id == existing.BranchId);
                     if (branch is null) return (null, ImportFailure(new(LyricsImportEditErrorCode.TargetStale), "command.destination.branchId"));
                     baseline = new(Workspace, Workspace.Generation, branch.Id, branch); break;
+                case ConfiguredBranchLyricsDestinationDto configured when destination.Kind == "configuredBranch":
+                    var settings = BranchSettings(configured.Role, configured.TimingMode, configured.AnimationPolicy, configured.Language);
+                    if (settings is null) return (null, InvalidImport("command.destination"));
+                    name = configured.Name; role = settings.Role;
+                    baseline = new(Workspace, Workspace.Generation, null, ExpectedLyrics: snapshot.Project.Lyrics) { NewBranch = settings };
+                    break;
                 case NewBranchLyricsDestinationDto created when command is ImportAssetCommandDto && destination.Kind == "newBranch":
                     if (!Enum.IsDefined(created.Role) || created.Role == ProjectLyricBranchRole.Primary) return (null, InvalidImport("command.destination.role"));
                     name = created.Name; role = (LyricBranchRole)created.Role;
@@ -68,6 +74,10 @@ public sealed partial class ProjectSession
         finally { Writer.Release(); }
     }
 
+    // 只发 project 不会刷新演唱者名册，只发 performers 又会让编辑器跳过歌词窗口。
+    private static ProjectChangeSetDto ImportChanges(bool rosterChanged) =>
+        new(rosterChanged ? ["project", "performers"] : ["project"], [], [], [], true);
+
     internal async Task<ProjectCommandExecutionResult> CommitImportAsync(ImportCapture capture,
         PreparedLyricsImportEdit prepared, LyricsImportCommandResultDto feedback)
     {
@@ -81,7 +91,7 @@ public sealed partial class ProjectSession
             var committed = LyricsImportEditUseCase.CommitCandidate(Workspace, prepared);
             if (!committed.Accepted) return ProjectCommandExecutionResult.Rejected(ImportFailure(committed.Error, "command"));
             ProjectRevision = capture.NextRevision;
-            ProjectChangeSetDto changes = new(["project"], [], [], [], true);
+            ProjectChangeSetDto changes = ImportChanges(capture.Snapshot.Project.Performers != committed.Project.Performers);
             string cursor = PublishEvent("project.changed", changes);
             return ProjectCommandExecutionResult.FromResponse(new(ProjectSessionId, capture.Revision.ToString(CultureInfo.InvariantCulture),
                 capture.NextRevision.ToString(CultureInfo.InvariantCulture), true, Workspace.IsDirty, Workspace.CanUndo, Workspace.CanRedo,
@@ -114,7 +124,7 @@ public sealed partial class ProjectSession
             true, false, false, false, capture.Command is AppendTextCommandDto ? "lyrics.paste"
                 : capture.Command is ImportAssetCommandDto { Destination: AllSourcesLyricsDestinationDto } ? "lyrics.importAll"
                 : capture.Baseline.BranchId is null ? "branch.import" : "lyrics.import",
-            null, new(["project"], [], [], [], true), EventCursor: capture.HostId + ":" + capture.ClientId + ":" + long.MaxValue.ToString(CultureInfo.InvariantCulture), ImportResult: feedback);
+            null, ImportChanges(capture.Snapshot.Project.Performers != result.Project.Performers), EventCursor: capture.HostId + ":" + capture.ClientId + ":" + long.MaxValue.ToString(CultureInfo.InvariantCulture), ImportResult: feedback);
         if (JsonSerializer.SerializeToUtf8Bytes(BackendOperationResult<ProjectCommandResponse>.Success(upper)).Length > capture.ReceiptLimit)
             throw new LyricsImportPreparationLimitException();
         return feedback;

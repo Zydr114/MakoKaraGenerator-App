@@ -11,6 +11,7 @@ public sealed partial class ProjectSession
 
     private static bool BranchCommandTypeMatches(ProjectCommandDto command) => command switch
     {
+        AddBranchCommandDto => command.Type == "lyrics.addBranch",
         AddTranslationBranchCommandDto => command.Type == "lyrics.addTranslationBranch",
         ConfigureBranchCommandDto => command.Type == "lyrics.configureBranch",
         RemoveBranchCommandDto => command.Type == "lyrics.removeBranch",
@@ -18,11 +19,19 @@ public sealed partial class ProjectSession
         _ => false,
     };
 
+    private static NewLyricBranchSettings? BranchSettings(ProjectLyricBranchRole? role, ProjectLyricTimingMode? mode,
+        string? animation, string? language) =>
+        role is { } r && r != ProjectLyricBranchRole.Primary && Enum.IsDefined(r) && mode is { } m && Enum.IsDefined(m)
+            && animation is "Karaoke" or "Static"
+            ? new((LyricBranchRole)r, (LyricBranchTimingMode)m,
+                animation == "Karaoke" ? LyricBranchAnimationPolicy.Karaoke : LyricBranchAnimationPolicy.Static, language)
+            : null;
+
     private bool TryExecuteBranchCommand(Project before, ProjectCommandDto command, out Project after,
         out ProjectTimingChangeSet changes, out LyricBranchCommandResultDto? branchResult, out BackendErrorResponse? error)
     {
         after = before; changes = ProjectTimingChangeSet.None; branchResult = null; error = null;
-        if (command.Type is not ("lyrics.addTranslationBranch" or "lyrics.configureBranch" or "lyrics.removeBranch" or "lyrics.linkPrimaryLine")) return false;
+        if (command.Type is not ("lyrics.addBranch" or "lyrics.addTranslationBranch" or "lyrics.configureBranch" or "lyrics.removeBranch" or "lyrics.linkPrimaryLine")) return false;
         if (!BranchCommandTypeMatches(command) || command.Target is not null || command.StartUs is not null
             || command.EndUs is not null || command.AnalysisJobId is not null)
         { error = InvalidBranchCommand("command"); return true; }
@@ -30,6 +39,13 @@ public sealed partial class ProjectSession
         PreparedLyricBranchEdit prepared;
         switch (command)
         {
+            case AddBranchCommandDto create:
+                if (create.Name is null) { error = InvalidBranchCommand("command.name"); return true; }
+                var settings = BranchSettings(create.Role, create.TimingMode, create.AnimationPolicy, create.Language);
+                if (settings is null) { error = InvalidBranchCommand("command"); return true; }
+                prepared = LyricBranchEditUseCase.PrepareAdd(Workspace,
+                    new(Workspace, Workspace.Generation, before.Lyrics, create.Name), settings);
+                break;
             case AddTranslationBranchCommandDto add:
                 if (add.Name is null) { error = InvalidBranchCommand("command.name"); return true; }
                 prepared = LyricBranchEditUseCase.PrepareAddTranslation(Workspace,
@@ -68,7 +84,7 @@ public sealed partial class ProjectSession
             {
                 switch (command)
                 {
-                    case AddTranslationBranchCommandDto:
+                    case AddBranchCommandDto or AddTranslationBranchCommandDto:
                         ValidateBranchMetadataBudget(candidate.Project, candidate.SelectedBranchId!);
                         break;
                     case ConfigureBranchCommandDto configure:
@@ -120,7 +136,7 @@ public sealed partial class ProjectSession
             LyricBranchEditErrorCode.PrimaryBranchProtected => command is ConfigureBranchCommandDto ? "command.role" : "command.branchId",
             LyricBranchEditErrorCode.InvalidConfiguration => command switch
             {
-                AddTranslationBranchCommandDto => "command.name",
+                AddBranchCommandDto or AddTranslationBranchCommandDto => "command.name",
                 ConfigureBranchCommandDto configure when string.IsNullOrWhiteSpace(configure.Name) => "command.name",
                 _ => "command",
             },

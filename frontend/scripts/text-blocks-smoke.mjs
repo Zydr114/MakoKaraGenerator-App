@@ -79,6 +79,7 @@ async function doubleClickInk() {
   }
 }
 
+let restoreLegacy;
 try {
   browser.cdp.on(message => {
     if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? '页面异常');
@@ -89,12 +90,14 @@ try {
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await page.send('DOM.enable');
   await shell.requireProjectHome(page);
+  restoreLegacy = await shell.useLegacyPages(page);
   const audio = join(assets, '示例.wav');
   const lyrics = join(assets, '示例.lrc');
   await writeFile(audio, silence());
   await writeFile(lyrics, '[00:05.00]第一行示例\n[00:08.00]第二行示例\n');
   const name = '字幕测试 ' + Date.now();
   await shell.newProject(page, { name, lyrics, audio });
+  await shell.enterTiming(page);
   await page.waitFor("document.querySelectorAll('.line-list .ll-text').length === 2", '示例工程就绪');
   await shell.goto(page, 'orchestration');
   await ui.menu(page, '添加文字', '角标', { scope: '.orch-left' });
@@ -319,6 +322,7 @@ try {
   if (page) console.error((await page.eval("document.body.innerText.slice(-1800)").catch(() => '')), errors);
   throw error;
 } finally {
+  await restoreLegacy?.().catch(error => console.warn('恢复旧版设置失败', error));
   if (page) await page.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
   if (page) await page.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
   await browser.close();

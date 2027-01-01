@@ -85,6 +85,26 @@ it('连续预览错误和测量错误合并在画面外，播放恢复后已打�
   expect(get('[role=dialog]')).toBeNull();
 });
 
+it('区分换源期间的旧画面、补帧后的手动重试和不可重试的隔离', async () => {
+  renderDevice.setPreference('gpu');
+  vi.stubGlobal('makoDesktopPreview', {});
+  const previous = { frameRevision: revision('0'), frameTimeUs: 250 };
+  gpu.set({ status: 'ready', ...previous });
+  await act(async () => root.render(<PreviewPanel session={session} audio={null} />));
+  expect(get('.preview-title').textContent).toContain('仍显示上次画面');
+  expect(get('.preview-retry')).toBeNull();
+  await act(async () => gpu.set({ status: 'rendering', ...previous, retryable: true }));
+  expect(get('.preview-notice [role=status]').textContent).toContain('已自动重试一次');
+  await act(async () => get('.preview-retry').click());
+  expect(retry).toHaveBeenCalledOnce();
+  await act(async () => gpu.set({ status: 'ready', frameRevision: revision('1'), frameTimeUs: 250 }));
+  expect(get('.preview-title').textContent).not.toContain('上次画面');
+  expect(get('.preview-notice')).toBeNull();
+  await act(async () => gpu.set({ status: 'error', error: '预览已隔离', retryable: false }));
+  expect(get('.preview-notice [role=alert]').textContent).toContain('预览已隔离');
+  expect(get('.preview-retry')).toBeNull();
+});
+
 it.each([false, true])('静帧设备错误在画面外重试，已有成功帧 %s', async (hasFrame) => {
   still.set({ status: 'error', error: '设备不可用', deviceBlocked: true,
     ...(hasFrame ? { frameUrl: 'blob:previous', frameTimeUs: 0, frameRevision: revision('1') } : {}) });

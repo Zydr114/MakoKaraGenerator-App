@@ -128,7 +128,7 @@ flowchart BT
 | `MakoKaraGenerator.Media.Mdx` | `MdxSeparator.cs`、`MdxSpectrogram.cs`、`MdxModelDefinition.cs`、`GpuDeviceSelection.cs` | 基于 ONNX Runtime（DirectML / WebGPU EP / CoreML / CPU 回退）的 MDX-Net 两阶段人声/和声分离引擎 |
 | `MakoKaraGenerator.Export` | `VideoExporter.cs`、`FfmpegMediaEncoder.cs`、`EncoderAvailability.cs`、`AlphaFrameConverter.cs`、`ExportHardwareMonitor.cs` | 多通道并行视频导出管线、按 MP4 / WebM / MOV 预设生成编码参数，分别探测 H.264 / HEVC 硬件编码器，透明 VP9、Animation 和 ProRes 4444 共用 Alpha 反预乘 SIMD 转换与实时导出抽帧/硬件占用监控 |
 | `MakoKaraGenerator.Runtime.Hosting` | `ProjectRenderSession.cs`、`ProjectRenderSessionFactory.cs`、`RuntimeGpuPreparation.cs`、`RuntimeFrameValidator.cs`、`Authoring/` | 组合 `Core` + `Media` + `Scripting` + `Rendering.Skia`：管理 `RenderLane` 并发渲染通道、预热 Vulkan 设备、300/600 帧正式验证与样式库 5 秒日文注音工坊试样场景 |
-| `MakoKaraGenerator.Backend.Contracts` | `BackendContracts.cs`、`GpuPreviewStreamContracts.cs`、`GpuWorkerWarmupContract.cs`、`*WorkerContract.cs` | 全部公开 HTTP DTO（请求/响应/错误/108 种具名命令）以及 Host ↔ Worker 私有帧协议契约 |
+| `MakoKaraGenerator.Backend.Contracts` | `BackendContracts.cs`、`GpuPreviewStreamContracts.cs`、`GpuWorkerWarmupContract.cs`、`*WorkerContract.cs` | 全部公开 HTTP DTO（请求/响应/错误/109 种具名命令）以及 Host ↔ Worker 私有帧协议契约 |
 | `MakoKaraGenerator.Backend.Rendering` | 预览会话状态、帧句柄、诊断模型 | 与具体图形库解耦的后端静态预览会话与检查抽象 |
 | `MakoKaraGenerator.Backend.Rendering.Skia` | `SkiaBackendPreviewPngEncoder` | 静态预览帧 PNG 编码器实现 |
 | `MakoKaraGenerator.Backend.Hosting` | `ProjectSessionRegistry.*.cs`、`ProjectSession.*.cs`、`ClientRegistry`、`ClientRequestReceiptStore`、`BackendTaskScheduler`、`GpuWorkerPool`、`Authoring/`、`TemplateLibrary/`、`Audio/` | 后端核心业务宿主：客户端认证与回收、幂等回执、单写者工程会话、异步任务账本与调度、资源/波形/媒体特征存储、模板库与作者工作流、多音轨音频编排以及全部 Worker 进程代理与 GPU 备用池 |

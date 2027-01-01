@@ -1,7 +1,7 @@
 // 编排页左栏（界面改版稿件 #orchestration）：上面是画面结构树，下面是歌词片段与前奏提示。
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, OrchestrationNode } from '../../protocol';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import type { LyricBranchSummary, OrchestrationClip, OrchestrationLeadIn, OrchestrationNode, Revision } from '../../protocol';
 import { BRANCH_ROLE_TEXT } from '../model/branches';
 import type { EditorLine } from '../model/lyrics';
 import {
@@ -20,6 +20,7 @@ import {
   removeBlock,
   reorderPlan,
   roleText,
+  subtreeIds,
   unassignedCount,
   type LineRange,
   type OrchestrationModel,
@@ -30,15 +31,19 @@ import { applicationNames, type ApplicationIndex } from '../model/preset-applica
 import { Button, IconButton } from '../ui/Button';
 import { Segmented } from '../ui/choices';
 import { List, Tree, type Key } from '../ui/collections';
+import { Dialog } from '../ui/Dialog';
+import { toast } from '../ui/feedback';
 import { Select } from '../ui/fields';
+import { isEditing } from '../ui/is-editing';
 import { Icon, type IconName } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
-import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
+import { ContextMenu, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { Note, ReadError } from '../workspace/panel';
 import { BAND_COLORS } from './clip-bands';
 import { LeadInList, type LeadInActions } from './LeadInViews';
 import type { OrchestrationState, OrchestrationStore } from './orchestration-store';
 import { NO_PROGRAM } from './parts';
+import '../theme/picture-structure.css';
 
 const NO_NODE = '先在结构树里选择一个节点。';
 
@@ -122,7 +127,22 @@ export function nodeIcon(model: OrchestrationModel, node: OrchestrationNode): Ic
   }
 }
 
+// React Aria 按节点缓存树行。通过上下文传递菜单高亮，保留树的焦点与展开状态。
+const MenuTarget = createContext<string | undefined>(undefined);
+
+interface StructureMenu {
+  /** 确认删除时保留打开菜单的目标，收起弹出菜单。 */
+  at: HTMLElement | { x: number; y: number } | null;
+  id: string | undefined;
+  revision: Revision | undefined;
+  branchId: string;
+  actionNodeId: string | undefined;
+  model: OrchestrationModel;
+}
+
 export function StructurePane(props: {
+  picture?: boolean;
+  revision?: Revision;
   view: OrchestrationState;
   /** 行高亮可以是片段的关联容器，工具栏只操作允许直接编辑的节点。 */
   actionNodeId: string | undefined;
@@ -136,18 +156,51 @@ export function StructurePane(props: {
   /** 下面的歌词分配。 */
   assignment: ReactNode;
 }) {
-  const { view, actions } = props;
+  const { view, actions, picture, actionNodeId } = props;
   const model = view.model;
-  const id = props.actionNodeId;
+  const revision = props.revision ?? view.revision ?? model?.revision;
+  const [menu, setMenu] = useState<StructureMenu | null>(null);
+  const stale = !!menu && (menu.revision !== revision || menu.model !== model ||
+    menu.branchId !== view.branchId || menu.actionNodeId !== actionNodeId);
+  useEffect(() => {
+    if (!stale) return;
+    setMenu(null);
+    toast('画面结构或选区已变化，请重新选择。');
+  }, [stale]);
+
+  // 右键和键盘锁定触发行。「更多」只用明确选中的节点，不能把片段的关联容器当成主目标。
+  const open = (at: NonNullable<StructureMenu['at']>, id: string | undefined) => {
+    if (model) setMenu({ at, id, revision, branchId: view.branchId, actionNodeId, model });
+  };
+  const onContext = (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => {
+    if (!model || isEditing(event.nativeEvent) || !(event.target instanceof Element)) return;
+    const row = event.target.closest<HTMLElement>('.tree-row');
+    event.preventDefault();
+    event.stopPropagation();
+    row?.focus({ preventScroll: true });
+    open('clientX' in event ? { x: event.clientX, y: event.clientY } : row ?? event.currentTarget,
+      row?.querySelector<HTMLElement>('[data-node-id]')?.dataset.nodeId);
+  };
+  const id = picture ? menu?.id : actionNodeId;
+  const node = id && model?.byId.get(id);
+  const name = model && node ? nodeName(model, node) : '';
   const blocks = id ? actions.blocks(id) : ALL_BLOCKED;
-  const reason = (own: string | undefined) => actions.block ?? own;
+  const pending = picture && (view.status !== 'ready' || (view.revision ?? model?.revision) !== revision);
+  const blocked = actions.block ?? (pending ? '请等待画面结构刷新后再操作。' : undefined);
+  const reason = (own: string | undefined) => blocked ?? own;
   const run = (key: Key) => {
-    if (!id) return;
+    if (actions.busy || stale || blocked) return;
+    if (key === 'new') return actions.onNew();
+    if (!id || !node || blocks[key as keyof NodeBlocks]) return;
     if (key === 'copy') void actions.onCopy(id);
     else if (key === 'up') void actions.onReorder(id, -1);
     else if (key === 'down') void actions.onReorder(id, 1);
     else if (key === 'move') actions.onMove(id);
-    else if (key === 'remove') void actions.onRemove(id);
+    else if (key === 'remove') {
+      if (menu?.at) return setMenu({ ...menu, at: null });
+      setMenu(null);
+      void actions.onRemove(id);
+    }
   };
   const item = (key: keyof NodeBlocks, label: string, icon: IconName, danger?: boolean) => {
     const why = reason(blocks[key]);
@@ -158,48 +211,96 @@ export function StructurePane(props: {
     );
   };
 
+  const commands = <>
+    {item('copy', '复制', 'content_copy')}
+    {item('up', '上移', 'arrow_upward')}
+    {item('down', '下移', 'arrow_downward')}
+    {item('move', '移到…', 'drive_file_move')}
+    <MenuSeparator />
+    {item('remove', picture ? `删除「${name}」…` : '删除', 'delete', true)}
+  </>;
   return (
     <div className="orch-left">
-      <header className="pane-head">
-        <h3>画面结构</h3>
-        {view.status === 'loading' && model && <span className="faint">刷新中…</span>}
-        <span className="spacer" />
-        {model && (
-          <>
-            <IconButton icon="add" size="sm" label="新建…" isDisabled={!!actions.block || actions.busy} onPress={actions.onNew} />
-            <IconButton icon="content_copy" size="sm" label="复制" isDisabled={!!reason(blocks.copy) || actions.busy} onPress={() => run('copy')} />
-            <MenuTrigger>
-              <IconButton icon="more_vert" size="sm" label="结构操作" />
-              <Menu onAction={run} placement="bottom end">
-                {item('copy', '复制', 'content_copy')}
-                {item('up', '上移', 'arrow_upward')}
-                {item('down', '下移', 'arrow_downward')}
-                {item('move', '移到…', 'drive_file_move')}
-                <MenuSeparator />
-                {item('remove', '删除', 'delete', true)}
-              </Menu>
-            </MenuTrigger>
-          </>
-        )}
-      </header>
-      {props.songInfoAction}
+      {picture ? (
+        <header className="picture-structure-tools">
+          {model && <Button icon="add" size="sm" variant="ghost" isDisabled={!!blocked || actions.busy}
+            onPress={actions.onNew}>新建…</Button>}
+          {props.songInfoAction}
+          <span className="spacer" />
+          {view.status === 'loading' && model && <span className="faint">刷新中…</span>}
+          {model && <IconButton icon="more_horiz" size="sm" label="更多结构操作" aria-haspopup="menu"
+            onPress={event => open(event.target as HTMLElement, actionNodeId)} />}
+        </header>
+      ) : (
+        <>
+          <header className="pane-head">
+            <h3>画面结构</h3>
+            {view.status === 'loading' && model && <span className="faint">刷新中…</span>}
+            <span className="spacer" />
+            {model && (
+              <>
+                <IconButton icon="add" size="sm" label="新建…" isDisabled={!!actions.block || actions.busy} onPress={actions.onNew} />
+                <IconButton icon="content_copy" size="sm" label="复制" isDisabled={!!reason(blocks.copy) || actions.busy} onPress={() => run('copy')} />
+                <MenuTrigger>
+                  <IconButton icon="more_vert" size="sm" label="结构操作" />
+                  <Menu onAction={run} placement="bottom end">{commands}</Menu>
+                </MenuTrigger>
+              </>
+            )}
+          </header>
+          {props.songInfoAction}
+        </>
+      )}
       {model && actions.block && <Note className="pane-note">{actions.block}</Note>}
       {view.status === 'error' && <ReadError error={view.error} onRetry={props.onRetry} />}
-      <div className="structure-scroll">
+      <div className="structure-scroll" onContextMenu={picture ? onContext : undefined} aria-keyshortcuts={picture ? 'Shift+F10' : undefined}
+        onKeyDownCapture={picture ? event => {
+          if (!event.repeat && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) onContext(event);
+          // Esc 回到右键所指的行，主选区可能仍是别处。阻止全局 Delete 误删先前选中的节点。
+          if (event.key === 'Delete' && actionNodeId && event.target instanceof Element && !isEditing(event.nativeEvent)) {
+            const focused = event.target.closest('.tree-row')?.querySelector<HTMLElement>('[data-node-id]')?.dataset.nodeId;
+            if (focused !== actionNodeId) {
+              event.preventDefault();
+              if (!event.repeat) toast('请先选中要删除的节点。');
+            }
+          }
+        } : undefined}>
         {view.status === 'unsupported' ? (
           <Note className="pane-note">后端没有开放编排读模型。</Note>
         ) : !model ? (
           view.status !== 'error' && <ProgressBar label="正在读取编排结构" className="pane-progress" />
         ) : (
-          <StructureTree model={model} view={view} applications={props.applications} sections={props.sections} branches={props.branches} onSelect={props.onSelect} />
+          <MenuTarget value={menu?.id}>
+            <StructureTree picture={!!picture} model={model} view={view} applications={props.applications}
+              sections={props.sections} branches={props.branches} onSelect={props.onSelect} />
+          </MenuTarget>
         )}
       </div>
+      {menu?.at && !stale && (
+        <ContextMenu at={menu.at} label={id ? `结构操作 · ${name}` : '画面结构操作'}
+          onClose={() => setMenu(current => current?.at ? null : current)} onAction={run}>
+          {id ? <MenuSection title={name}>{commands}</MenuSection> : (
+            <MenuItem id="new" icon="add" disabled={!!blocked || actions.busy}
+              description={blocked}>新建…</MenuItem>
+          )}
+        </ContextMenu>
+      )}
+      {menu?.at === null && !stale && id && (
+        <Dialog open alert className="ask" title={`删除「${name}」？`} onClose={() => setMenu(null)}
+          description={reason(blocks.remove) ?? `将删除该节点及其子节点，共 ${subtreeIds(menu.model, id).length} 个节点。可通过撤销恢复。`}
+          actions={<>
+            <Button variant="text" onPress={() => setMenu(null)}>取消</Button>
+            <Button variant="filled" danger isDisabled={!!reason(blocks.remove) || actions.busy}
+              onPress={() => run('remove')}>删除</Button>
+          </>} />
+      )}
       {props.assignment}
     </div>
   );
 }
 
 function StructureTree(props: {
+  picture: boolean;
   model: OrchestrationModel;
   view: OrchestrationState;
   applications: ApplicationIndex | undefined;
@@ -260,7 +361,7 @@ function StructureTree(props: {
             <>
               <b className="sec-title">{section.title}</b>
               {meta(section) && <span>{meta(section)}</span>}
-              {section.program && <span className="sec-layout">{currentLayoutText(model, section.program)}</span>}
+              {section.program && <span className="sec-layout">{props.picture && '默认'}{currentLayoutText(model, section.program)}</span>}
               {section.kind === 'branch' && !section.program && <span className="sec-empty">{NO_PROGRAM}</span>}
             </>
           ),
@@ -294,10 +395,11 @@ function TemplateMark(props: { applications: ApplicationIndex | undefined; targe
 
 function NodeLabel(props: { model: OrchestrationModel; node: OrchestrationNode; applications: ApplicationIndex | undefined }) {
   const { model, node } = props;
+  const target = useContext(MenuTarget);
   const isDefault = defaultFor(model, node.id).length > 0;
   const clipCount = model.programs.reduce((n, p) => n + (p.clips ?? []).filter((c) => c.containerId === node.id).length, 0);
   return (
-    <span className="node" data-node-id={node.id}>
+    <span className="node" data-node-id={node.id} data-menu-target={target === node.id || undefined}>
       <Icon name={nodeIcon(model, node)} />
       <span className="node-name">{nodeName(model, node)}</span>
       <TemplateMark applications={props.applications} target={`node:${node.id}`} />
@@ -396,9 +498,9 @@ export function AssignmentSection(props: {
     <div className="assign-range">
       <Tag tone="accent">{selectedClipIds.length > 1 ? `${selectedClipIds.length} 个片段 · ` : hasClips ? '片段范围 · ' : view.selectedLeadInId ? '前奏目标 · ' : '已选'}
         {props.range.contiguous ? lineRangeText(props.range) : ` ${props.range.count} 句（不连续）`}</Tag>
-      {!hasClips && (picture ? view.lineFocus : !view.selectedLeadInId) && (
+      {!picture && !hasClips && !view.selectedLeadInId && (
         <Button variant="text" size="sm" isDisabled={!!clipActions.block || clipActions.busy} onPress={clipActions.onNew}>
-          {picture ? '为这几句新建片段' : '将选中歌词创建为片段'}
+          将选中歌词创建为片段
         </Button>
       )}
       <span className="spacer" />
@@ -475,7 +577,7 @@ export function AssignmentSection(props: {
       </p>}
       {picture && model && program && (
         <p className="assign-meta">
-          <span className="assign-layout">{currentLayoutText(model, program)}</span>
+          <span className="assign-layout">默认{currentLayoutText(model, program)}</span>
           <span className="assign-unassigned">未单独分配 {remaining} 句</span>
         </p>
       )}
@@ -526,7 +628,7 @@ function ClipList(props: {
   return (
     <div className="assign-list clip-list">
       {props.range}
-      {!props.range && (
+      {!props.multiple && !props.range && (
         <div className="assign-tools">
           <Button variant="text" size="sm" icon="add" isDisabled={!!actions.block || actions.busy} onPress={actions.onNew}>
             新建片段
@@ -542,7 +644,7 @@ function ClipList(props: {
         selectionMode={props.multiple ? 'multiple' : 'single'}
         selectedKeys={props.selectedIds}
         onSelectionChange={keys => props.onSelect(Array.from(keys, String))}
-        emptyText={props.multiple ? '这个来源还没有片段。在时间轴上选几句，点“为这几句新建片段”，或给这几句套快速布局。' : (
+        emptyText={props.multiple ? '这个来源还没有片段。在歌词列表右键选中的句子，新建歌词片段，或给这几句套快速布局。' : (
           <>
             <strong>还没有歌词片段</strong>
             在时间轴选连续几句创建片段，为副歌等段落单独设置布局和外观。

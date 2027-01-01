@@ -460,6 +460,9 @@ function packet(s,p) {
     if(s.retiredInputGenerations.size>8)s.retiredInputGenerations.delete(s.retiredInputGenerations.values().next().value);
     s.inputGeneration=m.inputGeneration;
     s.expectedInputGeneration=m.inputGeneration;
+    // A hot replacement keeps its attachment. Start a new first-frame watch
+    // on the validated Worker notification, even if the HTTP reply is pending.
+    if(stream===s&&!s.stopping)firstFrame?.begin(s);
     if(s.transport==='shm')s.shmConsumer?.updateInputGeneration(m.inputGeneration);
     if(window&&!window.isDestroyed()){
       window.webContents.send('mako-gpu:input-updated',{...controlIdentity(s),poolGeneration:s.poolGeneration,attachSeq:s.attachSeq});
@@ -512,7 +515,7 @@ function packet(s,p) {
     if (m.controlSeq === 1) firstFrame?.mark('control-applied');
     if(!s.executing||m.controlSeq!==s.executing.controlSeq||!positive(m.timelineEpoch))throw new Error('Unexpected applied control');
     const applied=s.executing;s.executing=null;
-    window.webContents.send('mako-gpu:barrier',{...controlIdentity(s),inputGeneration:s.inputGeneration,poolGeneration:s.poolGeneration,timelineEpoch:m.timelineEpoch,timelineResetId:applied.timelineResetId,minControlSeq:s.barrierSeq,controlSeq:m.controlSeq});
+    window.webContents.send('mako-gpu:barrier',{...controlIdentity(s),attachSeq:s.attachSeq,poolGeneration:s.poolGeneration,timelineEpoch:m.timelineEpoch,timelineResetId:applied.timelineResetId,minControlSeq:s.barrierSeq,controlSeq:m.controlSeq});
     s.controlApplied={...controlIdentity(s),controlSeq:m.controlSeq,timelineResetId:applied.timelineResetId,mainObservedMonotonicNs:process.hrtime.bigint().toString(),mainReceivedMonotonicNs:applied.mainReceivedMonotonicNs};
     safeState({...m,timelineResetId:applied.timelineResetId});flushControl(s);return;
   }
@@ -671,7 +674,9 @@ function playback(value,rendererClock) {
   const s=stream;const controlSeq=++s.controlSeq;
   if (controlSeq === 1) firstFrame?.mark('control', {mode:value.mode, fps:value.targetFps});
   if(!Number.isSafeInteger(controlSeq))throw new Error('GPU control sequence exhausted');
-  if(!s.desired||s.desired.timelineResetId!==value.timelineResetId||s.desired.mode!==value.mode||s.desired.rate!==value.rate||s.desired.targetFps!==value.targetFps)s.barrierSeq=controlSeq;
+  if(!s.desired||s.desired.timelineResetId!==value.timelineResetId||s.desired.mode!==value.mode||
+      s.desired.rate!==value.rate||s.desired.targetFps!==value.targetFps||
+      (value.mode==='paused'&&s.desired.mediaTimeUs!==value.mediaTimeUs))s.barrierSeq=controlSeq;
   const {samplePerformanceMs,...state}=value;
   s.rendererUncertaintyNs=rendererClock.uncertaintyNs;
   s.mediaClock={...state,controlSeq,mainSampleMonotonicNs:rendererClock.senderMonotonicNs,rendererUncertaintyNs:rendererClock.uncertaintyNs,workerUncertaintyNs:s.clock?.uncertaintyNs,uncertaintyNs:(uncertaintyNs+BigInt(s.clock?.uncertaintyNs??'0')).toString()};

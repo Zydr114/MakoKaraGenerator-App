@@ -4,7 +4,7 @@ export const synthLayout = {
   workspace: { dock: 'separate' },
   pages: {
     appearance: { quickPanel: 'linked', leftWidth: 268, rightWidth: 368 },
-    picture: { dock: 'beforeRight', quickPanel: 'linked' },
+    picture: { quickPanel: 'linked' },
   },
   inspector: { parameterRows: { appearance: 'inline' }, parameterControls: 'rack' },
   transport: 'expanded',

@@ -500,6 +500,7 @@ async function startBackendProcess(options = {}) {
 
   const serverLogStream = fs.createWriteStream(path.join(runDir, 'server.log'), { flags: 'a', mode: 0o600 });
   const writeLogLine = (line) => {
+    if (!serverLogStream.writable) return;
     try {
       serverLogStream.write(line + '\n');
     } catch { /* ignore log stream write failures during shutdown */ }
@@ -523,13 +524,14 @@ async function startBackendProcess(options = {}) {
   });
 
   if (child.stderr) {
-    child.stderr.on('data', (chunk) => {
-      options.onPreviewStderr?.(chunk);
-      for (const line of String(chunk).split(/\r?\n/)) {
-        if (!line) continue;
-        writeLogLine(line);
-        log(`[backend:stderr] ${line}`);
-      }
+    // Pipe reads can split a UTF-8 character or a PREVIEW_STAGES record.
+    // Only prefix complete lines. The JSONL receiver handles its own framing.
+    if (options.onPreviewStderr) child.stderr.on('data', options.onPreviewStderr);
+    const stderrLines = readline.createInterface({ input: child.stderr, crlfDelay: Infinity });
+    stderrLines.on('line', line => {
+      if (!line) return;
+      writeLogLine(line);
+      log(`[backend:stderr] ${line}`);
     });
   }
 

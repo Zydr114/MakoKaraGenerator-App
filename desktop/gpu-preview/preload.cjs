@@ -88,6 +88,11 @@ async function rendererClock() {
   try{return await calibrating;}finally{calibrating=undefined;}
 }
 ipcRenderer.on('mako-gpu:barrier', (_event,value) => {
+  // An attachment restarts controlSeq; a delayed reply from a retired stream
+  // must not confirm a seek on the newly attached stream.
+  if (detached || !attachment || !value ||
+      (Number.isSafeInteger(value.attachSeq) && value.attachSeq !== appliedAttachSeq) ||
+      attachmentKeys.some(key => key !== 'inputGeneration' && value[key] !== attachment[key])) return;
   barrier = value;
   refreshBarrier();
 });
@@ -501,7 +506,12 @@ contextBridge.exposeInMainWorld('makoDesktopPreview', Object.freeze({
     return value;
   },
   setPlaybackState: async state => {
-    const changed = !desiredPlayback || desiredPlayback.timelineResetId!==state.timelineResetId || desiredPlayback.mode!==state.mode || desiredPlayback.rate!==state.rate || desiredPlayback.targetFps!==state.targetFps;
+    // Match the Worker scheduling barrier even when the caller reuses a reset
+    // id. A hot swap can produce a frame for the previous paused position.
+    const changed = !desiredPlayback || desiredPlayback.timelineResetId!==state.timelineResetId ||
+      desiredPlayback.mode!==state.mode || desiredPlayback.rate!==state.rate ||
+      desiredPlayback.targetFps!==state.targetFps ||
+      (state.mode==='paused' && desiredPlayback.mediaTimeUs!==state.mediaTimeUs);
     if(changed)hardBarrier={seq:null};
     const requestedBarrier=hardBarrier;
     const desired={ ...state };

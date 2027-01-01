@@ -35,7 +35,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
     private GpuStreamWorkerOpen? _drained;
     private (string Stream, string Host, long Generation)? _continuation;
 
-    public async Task<WorkerMessage> ExecuteAsync(WorkerMessage request, CancellationToken token)
+    public async Task<WorkerMessage> ExecuteAsync(WorkerMessage request, CancellationToken token, PreviewUpdateProgress? progress = null)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -116,6 +116,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                     if (!enableGpuPreview || _retireOnly || _gpuStream is null || _gpuOpen is null || _session is null || _runtimeInput is null)
                         throw new WorkerProtocolException("当前没有可热替换输入的活跃连续预览流。", "WorkerGpuStreamUnavailable");
                     var (update, snapshotBytes) = GpuStreamWorkerContract.DecodeUpdateInput(request.Payload);
+                    progress?.Mark("decoded");
                     ValidateGpuIdentity(update.StreamId, update.ProducerEpoch, update.PreviousInputGeneration);
                     if (update.HostInstanceId != _gpuOpen.HostInstanceId || update.NextSessionId == _id
                         || update.TransparentBackground != _gpuOpen.TransparentBackground
@@ -148,6 +149,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                             _packageCache, _allowContinuation ? _runtimeInput.CapturePreviewCompilation() : null).ConfigureAwait(false);
                     }
 
+                    progress?.Mark("inputReady");
                     ProjectSnapshot nextSnapshot = nextRuntimeInput.Snapshot;
                     var factory = nextRuntimeInput.CreateFactory(renderBackend: renderBackend,
                         enableGpuPreview: enableGpuPreview, enableGpuPreviewBenchmark: enableGpuPreviewBenchmark,
@@ -168,6 +170,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         using var updateTiming = _timings is null ? null : new PreviewTimings();
                         long factoryStart = PreviewTimings.Start(updateTiming);
                         swapPlan = await factory.HotSwapPreviewAsync(_session, nextSnapshot, token).ConfigureAwait(false);
+                        progress?.Mark("prepared");
                         RenderTarget target = new() { PixelWidth = _gpuOpen.Width, PixelHeight = _gpuOpen.Height };
                         PreviewPixelFormat requestedPixelFormat = _gpuOpen.PixelFormat is null
                             ? PreviewPixelFormat.Bgra8888
@@ -236,6 +239,7 @@ internal sealed class PackageRenderSession(string? renderBackend = null, bool en
                         _sequence = 0;
                         _gpuOpen = _gpuOpen with { InputGeneration = update.NextInputGeneration };
                         _retireOnly = false;
+                        progress?.Mark("committed");
                     }
                     catch (ProjectEffectCompilationException failure)
                     {

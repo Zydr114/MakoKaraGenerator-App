@@ -170,6 +170,37 @@ test('ordinary clock correction cannot clear an unresolved hard barrier',async()
   f.pending[1].resolve({controlSeq:3});await correction;f.barrier(1);await f.frame(1);assert.equal(f.draws,0);
   f.pending[0].resolve({controlSeq:2});await hard;f.barrier(2);await f.frame(2);assert.equal(f.draws,1);
 });
+test('an in-flight paused seek fences a hot replacement at the old position even with the same reset id', async()=>{
+  const f=await fixture();
+  const first=f.api.setPlaybackState(f.control());await turn();
+  f.pending.shift().resolve({controlSeq:1});await first;f.barrier(1);
+  const seek=f.api.setPlaybackState({...f.control(),mediaTimeUs:500000});await turn();
+  f.emit('input-updated',{...f.identity,inputGeneration:'2'});
+  const old=f.frame(1,{inputGeneration:'2',timeUs:0});
+  await turn();
+  assert.equal(f.draws,0);
+  f.pending.shift().resolve({controlSeq:2});await seek;await old;
+  assert.equal(f.draws,0);
+  const fresh=f.frame(2,{inputGeneration:'2',timeUs:500000});await turn();
+  assert.equal(f.draws,0);
+  f.emit('barrier',{...f.identity,inputGeneration:'2',timelineEpoch:'1',timelineResetId:'reset',minControlSeq:2,controlSeq:2});
+  await fresh;
+  assert.equal(f.draws,1);
+  assert.equal(f.releases,2);
+});
+test('a late control receipt from a retired attachment cannot confirm playback after recovery', async()=>{
+  const f=await fixture({detachedStart:true});
+  f.emit('attached',{...f.identity,attachSeq:2});
+  const play=f.api.setPlaybackState(f.control('playing'));await turn();
+  f.pending.shift().resolve({controlSeq:1});await play;
+  const receipt={...f.identity,timelineEpoch:'1',timelineResetId:'reset',minControlSeq:1};
+  f.emit('barrier',{...receipt,attachSeq:1});await f.frame(1);
+  f.emit('barrier',{...receipt,streamId:'retired',attachSeq:2});await f.frame(1);
+  assert.equal(f.draws,0);
+  f.emit('barrier',{...receipt,attachSeq:2});await f.frame(1);
+  assert.equal(f.draws,1);
+  assert.equal(f.releases,3);
+});
 test('attached reset and repeated semantic state confirm the actual applied sequence without admitting older frames',async()=>{
   const f=await fixture();const first=f.api.setPlaybackState(f.control('playing'));await turn();f.pending.shift().resolve({controlSeq:1});await first;f.barrier(1);
   f.emit('attached',f.identity);

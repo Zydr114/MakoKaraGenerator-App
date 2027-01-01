@@ -60,13 +60,15 @@ flowchart TB
 
 ### 编辑器样式边界
 
+默认编辑页为「歌词」与「画面」。「应用设置 → 外观 → 编辑工作区 → 启用旧版界面」由 `shell/useLegacyInterface.ts` 管理，独立存储在 `mako.legacyInterface`。只有显式开启才显示编排和外观。关闭时 `App.tsx` 更新返回路径，`PictureSelection.requestFromLegacy` 根据当前检查器的目标恢复选区。
+
 在 **应用设置 → 外观 → 界面风格** 中即时切换。新用户默认选择 MD3 Compact，旧版的单个主题色归入 MD3。明暗模式（含跟随系统）和色彩强度由所有风格共用，各自的强调色按风格保存在本机。第一个色块可以恢复当前风格的默认色。小样、图标和时间轴会一起更新，无需重载工程。
 
 | 风格 | 默认强调色种子 | 外观 |
 | --- | --- | --- |
 | MD3 Compact | 标志蓝 `#019BFE` | 圆角面板、胶囊控件与色调表面 |
 | Fluent UI | 微软蓝 `#0078D4` | WinUI 3 风格的分组卡片、可固定侧栏和选中指示条 |
-| Adobe 紧凑 | 标志紫 `#873AFB` | 中性灰工作区、全高属性表和横拖数值 |
+| Adobe 紧凑 | 钴蓝 `#057AD4` | 中性灰工作区、画面页通栏波形、紧凑属性表和横拖数值 |
 | macOS | 系统蓝 `#007AFF` | 半透明侧栏、轻量分段控件、编排和外观的可浮动检查器 |
 | Synth 工业 | 信号橙 `#EA4E1B` | 分类按键、可输入数值的旋钮、常驻右栏、机械播控、LCD 时间码、状态灯与暖白或暗绿波形 |
 | Mako POP | 天空蓝 `#019BFE` | 贴纸页签、硬投影按键、星标开关和条纹滑轨。打轴时用黄色行号标记当前句，双色波形上按明暗模式切换粉色或黄色播放头 |
@@ -94,7 +96,7 @@ flowchart TB
 
 | 目录 | 核心文件示例 | 职责说明 |
 | --- | --- | --- |
-| `src/protocol/` | `common.ts`、`int64.ts`、`client.ts`、`project.ts`、`editing.ts`、`style.ts`、`style-expressions.ts`、`orchestration.ts`、`preview.ts`、`gpu-preview.ts`、`render-jobs.ts`、`audio-matrix.ts`、`author*.ts`、`templates.ts` | 手写 TypeScript 协议类型与 Int64 字符串/序列工具，覆盖 116 条路由与 108 种工程命令 |
+| `src/protocol/` | `common.ts`、`int64.ts`、`client.ts`、`project.ts`、`editing.ts`、`style.ts`、`style-expressions.ts`、`orchestration.ts`、`preview.ts`、`gpu-preview.ts`、`render-jobs.ts`、`audio-matrix.ts`、`author*.ts`、`templates.ts` | 手写 TypeScript 协议类型与 Int64 字符串/序列工具，覆盖 116 条路由与 109 种工程命令 |
 | `src/client/` | `mako-client.ts`、`session.ts`、`transport.ts`、`command-queue.ts`、`event-stream.ts`、`sse-parser.ts`、`job-watcher.ts`、`clock.ts`、`bootstrap.ts`、`observable.ts`、`retry.ts` | 完整后端通信 SDK：认证/续期/重启检测、服务端时钟同步、FIFO 命令队列、SSE 流解析与重连、异步任务监视、轻量响应式原语 |
 | `src/editor/session/` | `editor-session.ts`、`project-files.ts`、`project-media.ts` | 工程级会话状态机、修订刷新与本地/桌面文件打开保存桥接 |
 | `src/editor/model/` | `lyrics.ts`、`time.ts`、`timeline*.ts`、`orchestration*.ts`、`style-*.ts`、`performers.ts`、`export-readiness.ts`、`render-device.ts` | 50+ 纯 TS 领域计算与视图模型转换模块（零外部依赖） |
@@ -105,8 +107,9 @@ flowchart TB
 | `src/editor/phonetics/` | `japanese-furigana.ts`、`japanese-furigana.worker.ts`、`dict-store.ts`、`mora-splitter.ts`、`english.ts`、`kanji-readings.ts`、`user-dictionary.ts` | 日语分词（Worker + NAIST-jdic 缓存）、Unihan 单字对齐、CMUdict 英文音节切分与自定义读音 |
 | `src/editor/audio/` | `audio-controller.ts`、`buffer-playback.ts`、`stretch-node.ts`、`audio-analysis.worker.ts`、`audio-analysis-dsp.ts`、`tap-clock.ts`、`tap-feedback.ts`、`Transport.tsx` | Web Audio 播放控制、Signalsmith Stretch WASM 保调变速、后台声学分析 Worker、打轴按键音 |
 | `src/editor/timeline/` | `Timeline.tsx`、`AcousticStage.tsx`、`acoustic-stage-draw.ts`、`TimelineMinimap.tsx`、`BranchContextTracks.tsx`、`TimelineToolbar.tsx` | 覆盖式声学时间轴（Peak/RMS/Mel STFT/Onset/F0）、Minimap 与可折叠多分支参考轨 |
+| `src/editor/picture/` | `PicturePage.tsx`、`ObjectBrowser.tsx`、`PictureInspector.tsx`、`picture-selection.ts` | 画面页的统一选区、歌词与画面结构、属性检查器和独立模板面板的试看联动 |
 | `src/editor/orchestration/` | `OrchestrationPage.tsx`、`SceneCanvas.tsx`、`StructurePane.tsx`、`LeadInViews.tsx`、`QuickLayoutDialog.tsx`、`orchestration-store.ts` | 画面结构树、所见即所得画布、片段分轨、前奏模块与布局参考 |
-| `src/editor/appearance/` | `AppearancePage.tsx`、`BasicStyleTab.tsx`、`MaterialParamsTab.tsx`、`EffectParamsTab.tsx`、`ApplicationsPanel.tsx`、`appearance-store.ts` | 外观页右栏三分页、稀疏样式/配方覆写、五层模板指派与另存为模板 |
+| `src/editor/appearance/` | `AppearancePage.tsx`、`BasicStyleTab.tsx`、`MaterialParamsTab.tsx`、`EffectParamsTab.tsx`、`ApplicationsPanel.tsx`、`appearance-store.ts` | 旧版外观页右栏三分页、画面与外观共用的模板选择器、稀疏样式/配方覆写、五层模板指派与另存为模板 |
 | `src/editor/library/` | `LibraryPage.tsx`、`TemplateEditor.tsx`、`DraftDetail.tsx`、`SourceEditor.tsx`、`StyleExpressionEditor.tsx`、`SampleInspection.tsx`、`workshop-stream-controller.ts` | 独立样式库、`.mkfx` 组件库、作者草稿工坊、300 帧体检、单帧成本剖析与动态加载代码编辑器 |
 | `src/editor/market/` | `MarketPage.tsx`、`MarketDiscoverView.tsx`、`MarketBrowseView.tsx`、`MarketDetailDialog.tsx`、`DeepLinkInstallDialog.tsx`、`market-store.ts` | 顶栏独立效果市场（发现/浏览/收藏/详情双视频预览）与 `makokara://` 深链安装确认 |
 | `src/editor/preview/` | `PreviewPanel.tsx`、`gpu-preview-controller.ts`、`preview-controller.ts`、`render-device.ts` | `SharedPreviewProvider` 跨页保活、桌面 GPU/SHM 连续流与静态 PNG 双轨预览控制 |
@@ -132,8 +135,8 @@ export type EditPage = 'lyrics' | 'orchestration' | 'appearance';
    - `lyrics`、`orchestration`、`appearance`、`export` 依赖当前打开的 `EditorSession`；
    - `library`（样式库）与 `market`（效果市场）属于应用级资源，无工程时也可直接进入；当连接重置（`client.on('reset')`）导致工程会话失效时，停留在 `library`/`market` 的用户不会被强制踢回 `home`。
 2. **跨页保活机制**：
-   - **共享音频播放器（`useProjectAudio`）**：`AudioController` 挂载在 `App.tsx` 层级，在歌词、编排、外观之间切换时保持播放头位置与播放状态不中断。
-   - **共享连续预览流（`SharedPreviewProvider`）**：在「编排」与「外观」工作区之间切换时复用意图与预览流，实现**切换不断流**。
+   - **共享音频播放器（`useProjectAudio`）**：`AudioController` 挂载在 `App.tsx` 层级，在歌词、画面与旧版编辑页之间切换时保持播放头位置与播放状态不中断。
+   - **共享连续预览流（`SharedPreviewProvider`）**：在「画面」与旧版「编排」「外观」之间切换时复用意图与预览流，实现**切换不断流**。
 3. **返回栈与离开保护**：
    - `editPage` 记录进入 `export` 前的编辑页，点击「返回编辑」精准回到原页；
    - `marketReturn` 与 `libraryReturn` 分别维护从业务页跳转至独立市场或进入样式库编辑副本时的返回上下文；

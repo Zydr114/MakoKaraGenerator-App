@@ -92,13 +92,16 @@ async function theme(page, mode, label) {
 
 let browser, page, createdId;
 const errors = [];
+let restoreLegacy;
 try {
   browser = await launchChrome({ headed: values.headed });
   browser.cdp.on((m) => { if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? 'exception'); });
   page = await browser.openPage(new URL(values.url).origin, { width: 1440, height: 900 });
   await page.send('DOM.enable');
   await page.waitFor(shell.connected, '连接 Server');
+  restoreLegacy = await shell.useLegacyPages(page);
   await createWebProject(page, { audio, lyrics, name });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list [role=row]').length === 4`, '四行歌词', 120000);
   await shell.goto(page, 'library');
   await page.waitFor(`!!document.querySelector('.library-list [data-template-id="builtin:line-classic"]')`, '样式库');
@@ -271,6 +274,7 @@ try {
   }
   if (createdId) console.error(`隔离样式库可能留下 ${name} (${createdId})`);
 } finally {
+  await restoreLegacy?.().catch(error => console.warn('恢复旧版设置失败', error));
   if (browser) await browser.close();
   rmSync(assets, { recursive: true, force: true });
 }

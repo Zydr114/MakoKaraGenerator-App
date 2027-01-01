@@ -153,6 +153,8 @@ type WaveformColors = Partial<Pick<TimelinePalette,
 
 export interface TimelineStyle {
   radius: TimelinePalette['radius'];
+  /** 按主题整体调节画布文字，包括标尺、参考轨与提示。 */
+  fontScale?: number;
   labelSize: number;
   tokenSize: number;
   detailSize: number;

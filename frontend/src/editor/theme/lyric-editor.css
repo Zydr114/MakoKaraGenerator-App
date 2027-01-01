@@ -1,0 +1,104 @@
+/* CodeMirror 注入的基础规则可能晚于主题样式加载，使用歌词编辑器作用域隔离。 */
+.qe-cm {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  --qe-leading: calc(var(--qe-size, 18px) * 1.78);
+}
+
+.qe-cm .cm-editor {
+  height: 100%;
+  color: var(--on-surface);
+  background: var(--panel);
+}
+
+.qe-cm .cm-editor.cm-focused { outline: none; }
+.qe-cm .cm-editor .cm-scroller {
+  font-size: var(--qe-size, 18px);
+  font-family: var(--qe-font, var(--font-ja));
+  line-height: var(--qe-leading);
+  overscroll-behavior: contain;
+}
+
+.qe-cm .cm-editor .cm-content {
+  caret-color: var(--primary);
+  padding-block: 10px 24px;
+  font-family: inherit;
+}
+
+.qe-cm .cm-content .cm-line,
+.qe-cm .cm-content .cm-line span { font-family: inherit; }
+.qe-cm .cm-content .cm-line { padding-inline: 14px 12px; }
+.qe-cm .cm-content .cm-line .cm-placeholder { color: var(--ink-faint); font-size: var(--fs-lg); }
+.qe-cm .cm-content ::selection { background: color-mix(in srgb, var(--primary) 25%, transparent); }
+.qe-cm .cm-editor .cm-activeLine { background: transparent; }
+.qe-pane[data-active] .qe-cm .cm-editor .cm-activeLine {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+
+.qe-cm .cm-editor .cm-gutters {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--surface-low) 65%, var(--panel));
+  color: var(--ink-faint);
+  font: var(--fs-sm) / var(--qe-leading) var(--font-mono);
+}
+
+.qe-cm .cm-editor .cm-lineNumbers .cm-gutterElement { padding-inline: 4px 10px; min-width: 34px; }
+.qe-cm .cm-editor .cm-activeLineGutter { background: transparent; }
+.qe-pane[data-active] .qe-cm .cm-activeLineGutter { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.qe-pane[data-active] .qe-cm .cm-lineNumbers .cm-activeLineGutter { color: var(--primary); }
+.qe-cm .qe-status-gutter { width: 16px; text-align: center; font-weight: 700; }
+.qe-cm .qe-added { color: var(--ok); }
+.qe-cm .qe-modified { color: var(--warn); }
+.qe-cm .qe-invalid { color: var(--error); }
+.qe-cm .qe-ruby-base { color: var(--mk-code-type); font-weight: 600; }
+.qe-cm .qe-ruby-reading { color: var(--mk-code-keyword); }
+.qe-cm .qe-ruby-delimiter { color: color-mix(in srgb, var(--on-surface-variant) 75%, var(--panel)); }
+.qe-cm .qe-ruby-separator { color: var(--warn); font-weight: 700; }
+.qe-cm .cm-editor:not(.qe-composing) .qe-ruby-error {
+  text-decoration: underline wavy var(--error);
+  text-underline-offset: .2em;
+}
+.qe-cm .qe-composing .qe-invalid { visibility: hidden; }
+.qe-ruby-dialog .ddesc { overflow-wrap: anywhere; }
+
+.qe-cm .cm-editor .cm-panels {
+  background: var(--surface-low);
+  color: var(--on-surface);
+  border-color: var(--line);
+  font: var(--fs-sm) / var(--lh-normal) var(--font);
+}
+.qe-cm .cm-panels .cm-search { padding: 6px 26px 6px 8px; }
+.qe-cm .cm-panels .cm-textfield,
+.qe-cm .cm-panels .cm-button {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-compact);
+  padding: 3px 7px;
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+}
+.qe-cm .cm-panels .cm-button { cursor: pointer; background: var(--surface-high); }
+.qe-cm .cm-panels .cm-button:hover { background: var(--surface-highest); }
+.qe-cm .cm-panels .cm-search button[name="close"] { color: inherit; cursor: pointer; }
+.qe-cm .cm-editor .cm-searchMatch { background: var(--warn-container); color: var(--warn); }
+.qe-cm .cm-editor .cm-searchMatch-selected { outline: 1px solid var(--warn); }
+
+.qe-cm .cm-content .cm-line .qe-timestamp {
+  display: inline-block;
+  vertical-align: baseline;
+  user-select: none;
+  white-space: nowrap;
+  font: 500 max(11px, .74em) / 1.55 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--mk-code-string);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-radius: var(--radius-compact);
+  padding-inline: 3px;
+  margin-inline: 2px;
+}
+
+.qe-pane .qe-cm .cm-editor .cm-line.qe-playing-line {
+  box-shadow: inset 3px 0 var(--primary);
+  background: color-mix(in srgb, var(--primary) 15%, var(--panel));
+}

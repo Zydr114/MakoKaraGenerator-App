@@ -114,7 +114,7 @@ const SHORT_LABEL: Partial<Record<Path, string>> = {
 
 const COMMON_FIELDS: readonly Path[] = ['typography.fontFamilyName', 'typography.fontSizePx', 'sung.fill', 'unsung.fill'];
 
-/** 画面页将常用属性放在外观页签顶部。颜色可原地展开成完整材质字段，保留混合值确认、来源、表达式与恢复继承。 */
+/** 画面页将常用属性放在位置旁。颜色可原地展开成完整材质字段，保留混合值确认、来源、表达式与恢复继承。 */
 export function PictureStyleFields({ textBlock, store, performers, onOpenMaterial }: {
   textBlock: boolean;
   store: AppearanceStore;
@@ -166,7 +166,7 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
   const allowed = groupsForTarget(textBlock ? 'textBlock' : targets[0]!.kind);
   const groups = picture ? allowed.map(g => ({
     ...g, properties: g.properties.filter(p => !COMMON_FIELDS.includes(p)),
-    label: g.id === 'position' ? '对齐与整体' : g.label,
+    label: g.id === 'position' ? '对齐与整体' : g.id === 'text' ? '字形与字距' : g.label,
   })).filter(g => g.properties.length) : allowed;
   const commonGroups = orderCommonGroups(layout, groups.filter(g => !ADVANCED.has(g.id)));
   const advancedGroups = groups.filter(g => ADVANCED.has(g.id));
@@ -252,8 +252,8 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
   };
   return (
     <ExpressionFieldsProvider client={client} performers={performers}><StyleDrafts store={store} styles={styles}><div className="basic-style" data-groups={groupStyle}>
-      <div className="basic-toolbar">
-        <Switch label="只看已覆写" checked={onlyLocal} onChange={setOnlyLocal} />
+      {(!picture || selection.local.size > 0 || onlyLocal) && <div className="basic-toolbar">
+        <Switch label={picture ? '只看改过的参数' : '只看已覆写'} checked={onlyLocal} onChange={setOnlyLocal} />
         <Button
           variant="text"
           size="sm"
@@ -261,15 +261,15 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
           isDisabled={!selection.local.size || !store.canRestoreStyles}
           onPress={() => { if (store.hasFreshStyles(styles)) void store.restoreAllLocal(); }}
         >
-          全部重置
+          {picture ? '重置本级样式' : '全部重置'}
         </Button>
-      </div>
+      </div>}
       {onlyLocal && !selection.local.size && <Note className="appearance-pane-note">本层没有已覆写的样式属性。</Note>}
-      {visibleCommon.length > 0 && <section className="basic-category" aria-label="常用样式">
-        <div className="basic-category-heading">
+      {visibleCommon.length > 0 && <section className="basic-category" aria-label={picture ? '详细样式' : '常用样式'}>
+        {!picture && <div className="basic-category-heading">
           <span>常用样式</span>
           <small>{selection.mixed.size ? '所选目标的值不同' : selection.local.size ? '圆点表示本层覆写' : '沿用上层或默认样式'}</small>
-        </div>
+        </div>}
         {visibleCommon.map(renderGroup)}
       </section>}
       {(!onlyLocal || advancedCount > 0) && (

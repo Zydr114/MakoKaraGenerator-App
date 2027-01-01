@@ -331,9 +331,22 @@ internal sealed partial class PreviewBackendService
         if (failures is not null) throw new AggregateException(failures);
     }
 
-    private Task<BackendOperationResult<GpuPreviewStreamState>> ChangeGpuStreamAsync(string client, string id,
-        string expectedRevision, PreviewSourceDto? source, GpuPreviewTemplateSourceDto? templateSource, PreviewSizeDto? size) => MutateAsync(client, async () =>
+    private async Task<BackendOperationResult<GpuPreviewStreamState>> ChangeGpuStreamAsync(string client, string id,
+        string expectedRevision, PreviewSourceDto? source, GpuPreviewTemplateSourceDto? templateSource, PreviewSizeDto? size)
     {
+        // Include time waiting for the membership gate and, on failure, retiring the previous worker.
+        var trace = PreviewStageTrace.Start(source is null && templateSource is null ? "resize" : "replace");
+        var result = await MutateAsync(client, () => ChangeGpuStreamCoreAsync(client, id, expectedRevision,
+            source, templateSource, size, trace)).ConfigureAwait(false);
+        trace?.Mark("finished", code: result.Error?.FailureCode ?? result.Error?.Code.ToString());
+        return result;
+    }
+
+    private async Task<BackendOperationResult<GpuPreviewStreamState>> ChangeGpuStreamCoreAsync(string client, string id,
+        string expectedRevision, PreviewSourceDto? source, GpuPreviewTemplateSourceDto? templateSource, PreviewSizeDto? size,
+        PreviewStageTrace? trace)
+    {
+        trace?.Mark("queue");
         if (_gpuStreams is null || _gpuWorkerOptions is null || _desktopConsumer is null)
             return Reject<GpuPreviewStreamState>(BackendErrorCode.PreviewUnavailable, "GPU 流未配置。");
         GpuPreviewStreamState? old = _gpuStreams.Read(client, id);
@@ -367,7 +380,6 @@ internal sealed partial class PreviewBackendService
             return BackendOperationResult<GpuPreviewStreamState>.Rejected(new(
                 BackendErrorCode.PreviewUnavailable, error.Message, "api", FailureCode: "GpuPreviewUnsupportedPlatform"));
         }
-        var trace = PreviewStageTrace.Start(source is null && templateSource is null ? "resize" : "replace");
         BackendPreviewInputCaptureResult captured;
         if (source is null && templateSource is null && old.Source.Kind == "template")
         {
@@ -385,7 +397,7 @@ internal sealed partial class PreviewBackendService
             captured = await CaptureGpuStreamInputAsync(client, templateSource is null ? (source ?? old.Source) : null,
                 templateSource, renderBackend, old.AlphaMode == PreviewAlphaMode.Straight, basis).ConfigureAwait(false);
         }
-        trace?.Mark("capture");
+        trace?.Mark("capture", code: captured.Error?.FailureCode ?? captured.Error?.Code.ToString());
         if (captured.Error is not null) return BackendOperationResult<GpuPreviewStreamState>.Rejected(captured.Error);
         BackendPreviewPinnedInput input = captured.Input!;
         GpuStreamWorkerSession? worker = null;
@@ -408,10 +420,10 @@ internal sealed partial class PreviewBackendService
                 begun = true;
                 return BackendOperationResult<GpuPreviewStreamState>.Success(old);
             }).ConfigureAwait(false);
+            trace?.Mark("admission", code: checkedInput.Error?.FailureCode ?? checkedInput.Error?.Code.ToString());
             if (!checkedInput.Accepted) return checkedInput;
             var oldResources = _gpuStreams.GetForClose(client, id)!.Value;
             previous = oldResources.Worker;
-            trace?.Mark("admission");
             string nextGeneration = (generation + 1).ToString(CultureInfo.InvariantCulture);
             bool reuseSameWorker = old.Transport == resolvedTransport.ToWireName() && (
                 (old.Source.Kind == "project" && input.Source.Kind == "project" && old.Source.SourceId == input.Source.SourceId &&
@@ -477,7 +489,7 @@ internal sealed partial class PreviewBackendService
                 SlotCount = worker.Opened.SlotCount, AllocationBytes = checked((long)worker.Opened.AllocationBytes),
                 LastAppliedControlSeq = hotUpdated ? old.LastAppliedControlSeq : null, FailureCode = null,
                 Transport = worker.Opened.Transport ?? resolvedTransport.ToWireName() };
-            return await _projects.RegisterPreparedInputAsync(client, input, () =>
+            var result = await _projects.RegisterPreparedInputAsync(client, input, () =>
             {
                 if (!_clients.TryReadLease(client, out _, out bool dormant) || dormant || _shutdown.IsCancellationRequested)
                     return Reject<GpuPreviewStreamState>(BackendErrorCode.ClientTokenExpired, "客户端租约已失效。");
@@ -490,6 +502,8 @@ internal sealed partial class PreviewBackendService
                 TryDisposeRetentionLease(oldResources.Input.RetentionLease, "change_old_input");
                 return BackendOperationResult<GpuPreviewStreamState>.Success(next);
             }).ConfigureAwait(false);
+            trace?.Mark("registration", code: result.Error?.FailureCode ?? result.Error?.Code.ToString());
+            return result;
         }
         catch (GpuStreamOpenCleanupException failure)
         {
@@ -525,7 +539,7 @@ internal sealed partial class PreviewBackendService
                 }
             }
         }
-    });
+    }
 
     private static Task RollbackGpuCreateAsync(GpuPreviewStreamRegistry registry, IDisposable reservation,
         BackendPreviewPinnedInput input, GpuStreamWorkerSession? worker) =>
@@ -572,7 +586,7 @@ internal sealed partial class PreviewBackendService
         }
     }
 
-    private static bool TryMapGpuStreamException(string stage, Exception error, bool shuttingDown,
+    internal static bool TryMapGpuStreamException(string stage, Exception error, bool shuttingDown,
         out BackendErrorResponse? mapped)
     {
         if (error is OperationCanceledException && shuttingDown)
@@ -585,21 +599,36 @@ internal sealed partial class PreviewBackendService
             mapped = new(BackendErrorCode.SessionClosing, "预览服务正在关闭，连续预览流工作池已释放。");
             return true;
         }
-        if (error is OperationCanceledException)
+        bool changing = stage == "CHANGE";
+        if (error is OperationCanceledException or TimeoutException)
         {
             Console.Error.WriteLine($"BACKEND_GPU_STREAM_{stage}_FAILED stage=timeout type={error.GetType().Name}");
-            mapped = new(BackendErrorCode.PreviewUnavailable, "预览流初始化超时，请重试。",
-                FailureCode: stage == "CHANGE" ? "GpuStreamChangeTimeout" : "GpuStreamOpenTimeout");
+            mapped = new(BackendErrorCode.PreviewUnavailable,
+                changing ? "预览画面更新超时，请重试。" : "预览流初始化超时，请重试。",
+                FailureCode: changing ? "GpuStreamChangeTimeout" : "GpuStreamOpenTimeout");
             return true;
         }
         if (error is WorkerProtocolException protocol)
         {
             Console.Error.WriteLine(
                 $"BACKEND_GPU_STREAM_{stage}_FAILED stage=worker_protocol type={error.GetType().Name} code={protocol.Code}");
-            mapped = stage == "CREATE" && protocol.Code is (WorkerRenderBackendContract.UnavailableCode or
-                WorkerRenderBackendContract.UnsupportedCode or WorkerRenderBackendContract.MismatchCode or WorkerRenderBackendContract.InvalidCode)
-                ? new(BackendErrorCode.TaskUnavailable, "所选渲染后端当前不可用。", "renderBackend", FailureCode: protocol.Code)
-                : new(BackendErrorCode.PreviewUnavailable, "预览渲染进程初始化失败，请重试。", FailureCode: protocol.Code);
+            // WorkerProtocolException 也承载合法的编译和设备失败。只向客户端返回固定文案和已有失败码。
+            if (!changing && protocol.Code is (WorkerRenderBackendContract.UnavailableCode or
+                WorkerRenderBackendContract.UnsupportedCode or WorkerRenderBackendContract.MismatchCode or WorkerRenderBackendContract.InvalidCode))
+                mapped = new(BackendErrorCode.TaskUnavailable, "所选渲染后端当前不可用。", "renderBackend", FailureCode: protocol.Code);
+            else
+            {
+                string message = protocol.Code switch
+                {
+                    "WorkerPackageProtocolInvalid" or "WorkerProtocolInvalid" or "WorkerGpuStreamProtocolInvalid" =>
+                        "预览渲染进程的通信协议校验失败，请重试。",
+                    "WorkerGpuRenderCancellationTimeout" => "预览渲染任务未能及时停止，请重试。",
+                    "WorkerGpuConsumerTimeout" => "预览画面传输超时，请重试。",
+                    "WorkerPackageCompilationFailed" => "预览效果包编译失败，请检查效果配置。",
+                    _ => changing ? "预览画面更新失败，请重试。" : "预览渲染进程初始化失败，请重试。",
+                };
+                mapped = new(BackendErrorCode.PreviewUnavailable, message, FailureCode: protocol.Code);
+            }
             return true;
         }
         if (error is System.ComponentModel.Win32Exception or UnauthorizedAccessException)
@@ -624,7 +653,8 @@ internal sealed partial class PreviewBackendService
         if (error is IOException)
         {
             Console.Error.WriteLine($"BACKEND_GPU_STREAM_{stage}_FAILED stage=io type={error.GetType().Name}");
-            mapped = new(BackendErrorCode.PreviewUnavailable, "预览输入或通道准备失败，请重试。", FailureCode: "GpuStreamIoFailed");
+            mapped = new(BackendErrorCode.PreviewUnavailable, error is EndOfStreamException
+                ? "预览渲染进程的通信已中断，请重试。" : "预览输入或通道准备失败，请重试。", FailureCode: "GpuStreamIoFailed");
             return true;
         }
         mapped = null;

@@ -44,6 +44,7 @@ describe('工程设置的媒体', () => {
 
   it('歌词选择接受所有文本 MIME，并保留格式扩展名兜底', () => {
     expect(acceptsFile({ name: 'lyrics.custom', type: 'text/plain' }, LYRICS_FILE_ACCEPT)).toBe(true);
+    expect(acceptsFile({ name: 'lyrics.KRL', type: '' }, LYRICS_FILE_ACCEPT)).toBe(true);
     expect(acceptsFile({ name: 'lyrics.kra', type: '' }, LYRICS_FILE_ACCEPT)).toBe(true);
     expect(acceptsFile({ name: 'data.bin', type: 'application/octet-stream' }, LYRICS_FILE_ACCEPT)).toBe(false);
   });

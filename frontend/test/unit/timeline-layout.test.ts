@@ -3,8 +3,8 @@ import { timelineLayout, resizeTimeline } from '../../src/editor/model/timeline-
 import { endUs, fitViewport, followFixedPlayhead, MIN_US_PER_PX, xOf } from '../../src/editor/model/timeline';
 
 describe('统一时间轴布局', () => {
-  it.each([[640, 235, 20, 95, 5], [720, 278, 20, 138, 5], [900, 384, 24, 146, 8]])(
-    '%i 高窗口在固定画布预算内分配波形和参考行', (_, height, row, wave, count) => {
+  it.each([[160, 20, 80, 2], [180, 20, 80, 3], [225, 20, 85, 5], [235, 20, 95, 5], [278, 20, 138, 5], [384, 24, 146, 8]])(
+    '%i 高画布在紧凑和手调尺寸下分配波形和参考行', (height, row, wave, count) => {
       const ruler = row === 20 ? 20 : 22;
       const result = timelineLayout(height, 100);
       expect(result).toEqual({ minimapHeight: row, rowHeight: row, referenceHeight: count * row, stageHeight: wave + ruler });

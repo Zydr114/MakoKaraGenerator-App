@@ -7,13 +7,16 @@ import type { TimelinePalette, TimelineStyle } from './timeline';
 export function resolveTimelinePalette(
   getVar: (name: string) => string,
   spectrogramBackdrop: boolean,
-  { radius, labelSize, tokenSize, detailSize, weight, waveform }: TimelineStyle,
+  { radius, fontScale = 1, labelSize, tokenSize, detailSize, weight, waveform }: TimelineStyle,
 ): TimelinePalette {
   const role = (name: ColorRole, fallback: Rgb): Rgb =>
     parseRgbTriplet(getVar(`--${name}-rgb`), fallback);
 
   const fontFamily = getVar('--font').trim() || 'system-ui, sans-serif';
-  const font = (px: number, fontWeight = weight) => ({ px, css: `${fontWeight} ${px}px ${fontFamily}` });
+  const font = (size: number, fontWeight = weight) => {
+    const px = fontScale === 1 ? size : Math.round(size * fontScale * 100) / 100;
+    return { px, css: `${fontWeight} ${px}px ${fontFamily}` };
+  };
 
   const stage = role('stage', [232, 232, 240]);
   const stageHigh = role('stage-high', [246, 246, 250]);

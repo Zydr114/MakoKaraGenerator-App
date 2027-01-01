@@ -6,23 +6,25 @@ import { Dialog } from '../ui/Dialog';
 import { Icon } from '../ui/Icon';
 
 /** 画面外只占一行。打开详情时留住这一帧的完整错误，后续播放恢复也能继续读取。 */
-export function PreviewNotice({ error, measurementError, diagnostics, onRetry, onRetryMeasurement }: {
+export function PreviewNotice({ error, measurementError, diagnostics, waitingForFrame, onRetry, onRetryMeasurement }: {
   error?: string | undefined;
   measurementError?: string | undefined;
   diagnostics?: GpuDiagnosticsSummary | undefined;
+  waitingForFrame?: boolean;
   onRetryMeasurement?: (() => void) | undefined;
   onRetry?: (() => void) | undefined;
 }) {
   const [details, setDetails] = useState<string>();
   const message = error || measurementError;
+  const waiting = waitingForFrame ? '新画面尚未显示，已自动重试一次。' : undefined;
   const counts = diagnostics?.total ? `渲染诊断 · ${diagnostics.warningCount} 个警告，${diagnostics.errorCount} 个错误` : undefined;
   const summary = message === 'GraphOutputBudgetExceeded'
-    ? '效果输出超出预算（GraphOutputBudgetExceeded）' : message || counts;
+    ? '效果输出超出预算（GraphOutputBudgetExceeded）' : message || waiting || counts;
   if (!summary && !details) return null;
   const failed = !!(message || diagnostics?.errorCount);
   const close = () => setDetails(undefined);
   const showDetails = () => {
-    const lines = [error, measurementError, counts];
+    const lines = [error, measurementError, waiting, counts];
     for (const item of diagnostics?.items ?? []) {
       const context = [item.code, item.stage, item.sourceId].filter(Boolean).join(' · ');
       lines.push(`${context}\n${item.message}`);

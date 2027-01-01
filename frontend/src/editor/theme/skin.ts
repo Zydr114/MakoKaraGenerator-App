@@ -33,7 +33,7 @@ interface Skin {
 export const SKINS = {
   md3: { name: 'MD3 Compact', palette: md3Palette, icons: md3Icons, logoSeed: true },
   fluent: { name: 'Fluent UI', palette: fluentPalette, icons: fluentIcons, logoSeed: false, layout: fluentLayout },
-  adobe: { name: 'Adobe 紧凑', palette: adobePalette, icons: adobeIcons, logoSeed: true, layout: adobeLayout },
+  adobe: { name: 'Adobe 紧凑', palette: adobePalette, icons: adobeIcons, logoSeed: false, layout: adobeLayout },
   macos: { name: 'macOS', palette: macosPalette, icons: macosIcons, logoSeed: false, layout: macosLayout },
   synth: { name: 'Synth 工业', palette: synthPalette, icons: synthIcons, logoSeed: false, layout: synthLayout },
   pop: { name: 'Mako POP', palette: popPalette, icons: popIcons, logoSeed: true, layout: popLayout },

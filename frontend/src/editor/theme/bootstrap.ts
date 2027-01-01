@@ -5,7 +5,7 @@ export const DEFAULT_SKIN = 'md3' satisfies SkinId;
 export const THEME_STORAGE_KEY = 'mako.theme';
 export const THEME_CACHE_KEY = 'mako.theme-cache';
 /** 缓存键为 版本:风格:种子色[:vivid]。调整动态配色输出时递增。 */
-export const THEME_CACHE_VERSION = 'v3';
+export const THEME_CACHE_VERSION = 'v4';
 
 /** 开发服务器与生产构建都将常量直接写入首帧脚本，避免额外请求。 */
 export function injectThemeBootstrap(html: string): string {

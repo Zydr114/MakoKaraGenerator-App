@@ -45,9 +45,9 @@ export const MESSAGE_TEMPLATES = {
     colorRoleStage: '幕后底色',
     colorRoleStageUse: '预览和时间轴所在的区域',
     colorRolesNote: '渲染画面的颜色由样式模板决定，不随界面主题变化。',
-    experimentalHeading: '实验性功能',
-    experimentalPictureLabel: '启用实验性画面页面',
-    experimentalPictureDesc: '在同一页调整编排和外观。关闭时，正在使用的画面页会切换到外观页。',
+    workspaceHeading: '编辑工作区',
+    legacyInterfaceLabel: '启用旧版界面',
+    legacyInterfaceDesc: '在「画面」旁显示独立的「编排」和「外观」页。关闭后，正在使用的旧版页面会切换到「画面」。',
   },
   branches: {
     deletedSource: '已删除的来源',

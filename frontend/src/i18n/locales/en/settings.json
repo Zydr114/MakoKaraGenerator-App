@@ -31,7 +31,7 @@
   "colorRoleStage": "Stage",
   "colorRoleStageUse": "Preview canvas and timeline area",
   "colorRolesNote": "Rendered video colors are controlled by style templates and do not follow the UI theme.",
-  "experimentalHeading": "Experimental",
-  "experimentalPictureLabel": "Enable experimental Picture page",
-  "experimentalPictureDesc": "Adjust orchestration and appearance on one page. Turning this off switches an active Picture page back to Appearance."
+  "workspaceHeading": "Editing workspace",
+  "legacyInterfaceLabel": "Enable legacy interface",
+  "legacyInterfaceDesc": "Show separate Orchestration and Appearance pages alongside Picture. Turning this off switches an active legacy page to Picture."
 }

@@ -76,6 +76,9 @@ export interface DesktopPreviewEvent {
   transport?: PreviewStreamTransport;
   api?: PreviewStreamApi;
   code?: string;
+  /** 桌面宿主已永久隔离预览。这一事件不受当前流代次过滤。 */
+  previewDisabled?: boolean;
+  failureCode?: string;
   diagnostics?: GpuDiagnosticsSummary;
 }
 export interface GpuDiagnosticsSummary {

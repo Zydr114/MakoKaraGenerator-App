@@ -9,6 +9,53 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 public sealed class LyricsImportPlanTransportTests : PreviewTransportTestBase
 {
     [Fact]
+    public async Task Krl预检保留时间与源角色_提交后可按名册读取演唱者()
+    {
+        await using Fixture f = await Fixture.Create();
+        var asset = await f.Resources.UploadAsync(f.Client.ClientId, "demo.krl", "text/plain",
+            new MemoryStream("【@甲】[0:01.25]东[0:02]【@乙+甲】西[0:03]"u8.ToArray()));
+        using var response = await f.Http.PostAsJsonAsync("/api/v1/lyrics-import-plans", new LyricsImportPlanRequest(asset.AssetId), Json);
+        var plan = (await response.Content.ReadFromJsonAsync<LyricsImportPlanResponse>(Json))!;
+        Assert.Null(plan.PreparationError);
+        Assert.Equal("krl", plan.DetectedImporterId);
+        var preview = Assert.Single(plan.PreviewLines);
+        Assert.Equal("东西", preview.Text);
+        Assert.Equal("1250000", preview.Time.StartUs);
+        Assert.Equal(["乙", "甲"], preview.Tokens[1].PerformerIds!);
+        string session = $"/api/v1/project-sessions/{f.Project.ProjectSessionId}";
+        async Task<PerformerDto[]> Roster(int revision) =>
+            (await f.Http.GetFromJsonAsync<PerformersReadModelDto>(session + $"/performers?expectedRevision={revision}", Json))!.Performers;
+        Assert.Empty(await Roster(0));
+        using var imported = await PostRawEditing(f, "0", JsonSerializer.Serialize(new
+        {
+            type = "lyrics.importAsset", assetId = asset.AssetId,
+            destination = new { kind = "existing", branchId = "primary" },
+        }, Json));
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+        static async Task CheckRefresh(HttpResponseMessage response)
+        {
+            var receipt = (await response.Content.ReadFromJsonAsync<ProjectCommandResponse>(Json))!;
+            Assert.True(receipt.ChangeSet.RequiresFullRefresh);
+            Assert.Contains("performers", receipt.ChangeSet.Areas);
+            Assert.Contains("project", receipt.ChangeSet.Areas);
+        }
+        await CheckRefresh(imported);
+        var performers = await Roster(1);
+        Assert.Equal(["甲", "乙"], performers.Select(p => p.Name));
+        var window = await f.Http.GetFromJsonAsync<ProjectLyricsWindowResponse>(session + "/lyrics/window?expectedRevision=1&branchId=primary", Json);
+        var line = Assert.Single(window!.Lines);
+        Assert.Equal([performers[1].Id, performers[0].Id], line.Tokens[1].PerformerIds!);
+        Assert.Equal("3000000", line.Tokens[1].Time.EndUs);
+
+        using var undone = await PostRawEditing(f, "1", JsonSerializer.Serialize(new ProjectCommandDto("history.undo"), Json));
+        await CheckRefresh(undone);
+        Assert.Empty(await Roster(2));
+        using var redone = await PostRawEditing(f, "2", JsonSerializer.Serialize(new ProjectCommandDto("history.redo"), Json));
+        await CheckRefresh(redone);
+        Assert.Equal(performers, await Roster(3));
+    }
+
+    [Fact]
     public async Task HTTP导入信息检测歧义保完整报告预览且现有导入无需计划票据()
     {
         await using Fixture f = await Fixture.Create();

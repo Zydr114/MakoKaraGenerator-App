@@ -172830,6 +172830,83 @@
       "valid": true
     },
     {
+      "name": "configured-branch-add",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "name": "和声",
+        "role": "custom",
+        "timingMode": "independent",
+        "animationPolicy": "Karaoke",
+        "language": "ja",
+        "type": "lyrics.addBranch"
+      },
+      "valid": true
+    },
+    {
+      "name": "configured-branch-reserved",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "name": "和声",
+        "role": "primary",
+        "timingMode": "independent",
+        "animationPolicy": "Karaoke",
+        "language": "ja",
+        "type": "lyrics.addBranch"
+      },
+      "valid": false
+    },
+    {
+      "name": "configured-branch-import",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "lyrics.importAsset",
+        "assetId": "a",
+        "destination": {
+          "name": "和声",
+          "role": "custom",
+          "timingMode": "independent",
+          "animationPolicy": "Karaoke",
+          "language": "ja",
+          "kind": "configuredBranch"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "configured-branch-paste",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "lyrics.appendText",
+        "text": "空",
+        "destination": {
+          "name": "和声",
+          "role": "custom",
+          "timingMode": "independent",
+          "animationPolicy": "Karaoke",
+          "language": "ja",
+          "kind": "configuredBranch"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "configured-branch-invalid-policy",
+      "schema": "ProjectCommandDtoInput",
+      "value": {
+        "type": "lyrics.appendText",
+        "text": "空",
+        "destination": {
+          "name": "和声",
+          "role": "custom",
+          "timingMode": "independent",
+          "animationPolicy": "none",
+          "language": "ja",
+          "kind": "configuredBranch"
+        }
+      },
+      "valid": false
+    },
+    {
       "name": "performer-expression-read-query",
       "schema": "ProjectPerformersQuery",
       "valid": true,
@@ -176585,5 +176662,5 @@
       }
     }
   ],
-  "contractVersion": "1.86.0"
+  "contractVersion": "1.87.0"
 }

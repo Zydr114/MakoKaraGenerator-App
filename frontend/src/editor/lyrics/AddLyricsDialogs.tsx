@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ImportLyricsDestination, LyricsImportReport, TokenSplitRuleName } from '../../protocol';
-import { BRANCH_ROLE_TEXT } from '../model/branches';
+import { branchScopeName, BRANCH_ROLE_TEXT } from '../model/branches';
 import { AUTO, LYRICS_FILE_ACCEPT, NEW_BRANCH_ROLES, chosen, duplicateBranchNames, fileStem, importEstimateOption, pastedLineCount, primaryImportBlock, recommendedSplitRule, type NewBranchRole } from '../model/lyrics-import';
 import { importSplitChoices } from '../model/split-rules';
 import { LyricsCheck } from '../home/FileCheck';
@@ -12,6 +12,9 @@ import { FileBox, Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { useObservable } from '../ui/hooks';
 import { ProgressBar } from '../ui/indicators';
+import { BranchFields } from './BranchFields';
+import { branchSettings, defaultBranchDraft, type BranchDraft } from './branch-presets';
+import { ImportReportDialog } from './ImportReportDialog';
 import { PlanChoiceFields, planReady, useLyricsPlan, type PlanChoices } from './LyricsPlanPanel';
 
 /** 目标选择里“新来源”的取值。 */
@@ -40,6 +43,7 @@ interface ImportLyricsProps {
   open: boolean;
   onClose: () => void;
   onImported: (imported: ImportedReport) => void;
+  dirtyIds?: ReadonlySet<string> | undefined;
 }
 
 export function ImportLyricsDialog(props: ImportLyricsProps) {
@@ -74,7 +78,8 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   const [rejected, setRejected] = useState<string>();
   const [choices, setChoices] = useState(NO_CHOICES);
   const [target, setTarget] = useState(() => safeTarget(scope));
-  const [editedName, setEditedName] = useState<string>();
+  const configurable = session.supportsCommand('lyrics.addBranch');
+  const [editedDraft, setEditedDraft] = useState<BranchDraft>();
   const [editedRole, setEditedRole] = useState<NewBranchRole>();
   const [editedSplit, setEditedSplit] = useState<TokenSplitRuleName>();
   const [estimate, setEstimate] = useState(false);
@@ -95,7 +100,11 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   const split = editedSplit ?? recommended;
   const estimateOption = importEstimateOption(plan, split, estimate);
   const editingDisabled = !!progress || !plan || lyrics.loading;
-  const name = editedName ?? source?.name ?? fileStem(file?.name ?? '');
+  const preset = NEW_BRANCH_ROLES.find(r => r === source?.role) ?? 'voice';
+  const draft = editedDraft ?? {
+    ...defaultBranchDraft(preset, scope.branches), name: source?.name ?? fileStem(file?.name ?? ''),
+  };
+  const name = draft.name;
   const role = editedRole ?? NEW_BRANCH_ROLES.find((r) => r === source?.role) ?? 'translation';
 
   // 换文件（包括拖入失败）或重新识别后必须重新选择覆盖目标。
@@ -103,6 +112,10 @@ function ImportLyricsForm(props: ImportLyricsProps) {
     if (target !== ALL_SOURCES && target !== NEW_TARGET) setTarget(safeTarget(scope));
   };
   const replan = (next: PlanChoices) => {
+    if (next.source !== choices.source) {
+      setEditedDraft(undefined);
+      setEditedRole(undefined);
+    }
     setChoices(next);
     setEditedSplit(undefined);
     setEstimate(false);
@@ -112,7 +125,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   const chooseFile = (next: File | null) => {
     if (submitting.current) return;
     setFile(next);
-    setEditedName(undefined);
+    setEditedDraft(undefined);
     setEditedRole(undefined);
     replan(NO_CHOICES);
   };
@@ -124,7 +137,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
 
   const targetOptions = [
     ...scope.branches.map((b) => ({ value: existingTarget(b.id), label: `${b.lineCount ? '替换' : '填入'}${b.title}${b.detail}` })),
-    { value: NEW_TARGET, label: '作为新来源' },
+    { value: NEW_TARGET, label: '新建分支' },
     ...(multiple ? [{ value: ALL_SOURCES, label: '导入全部来源（不覆盖已有来源）' }] : []),
   ];
   const effectiveTarget = target === ALL_SOURCES && !multiple ? NEW_TARGET : target;
@@ -134,8 +147,10 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   const newName = name.trim();
   // 后端导入全部来源时只添加非空轨。
   const incomingCount = plan?.sourceBranches.filter((b) => b.lineCount > 0).length ?? 0;
+  const conflict = !!replaced && props.dirtyIds?.has(replaced.id);
   const blocked = !allSources && plan && (
-    multiple && !source ? '请重新选择要导入的来源。'
+    conflict ? '该分支有未保存的快编草稿。请先处理草稿，或改为新建分支。'
+      : multiple && !source ? '请重新选择要导入的来源。'
       : source?.lineCount === 0 ? '这个来源没有歌词，请选择有内容的来源。'
         : primaryImportBlock(plan, !!replaced && replaced.id === state.primaryBranchId)
   );
@@ -143,7 +158,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   // 在按钮和 FIFO 实际发出命令时都检查，防止等待中的操作覆盖另一修订。
   const matchesScope = (live: EditorState) => {
     const branches = live.branches ?? [];
-    return !live.summary.isReadOnly && live.branchId === scope.branchId && branches.some((b) => b.id === scope.branchId)
+    return !live.summary.isReadOnly && !live.refreshFailed && live.branchId === scope.branchId && branches.some((b) => b.id === scope.branchId)
       && live.summary.projectSessionId === scope.projectId && live.summary.projectRevision === scope.revision
       && live.selection?.lineId === scope.selection?.lineId
       && live.selection?.tokenId === scope.selection?.tokenId
@@ -155,7 +170,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   const destination: ImportLyricsDestination | undefined = allSources && incomingCount > 0
     ? { kind: 'allSources' }
     : isNew && newName
-      ? { kind: 'newBranch', name: newName, role }
+      ? configurable ? { kind: 'configuredBranch', ...branchSettings(draft) } : { kind: 'newBranch', name: newName, role }
       : replaced ? { kind: 'existing', branchId: replaced.id } : undefined;
   const ready = !rejected && !!destination && planReady(lyrics) && !stale && !state.syncing && !state.pendingCommands && !blocked;
   const submitText = rejected ? '请确认文件'
@@ -241,7 +256,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
       {file && !rejected && (
         <>
           <PlanChoiceFields plan={plan} choices={choices} onChange={replan} disabled={!!progress} hideSource={allSources} />
-          <div className="g2">
+          <div className={isNew && !configurable ? "g2" : undefined}>
             <Select
               label="导入到"
               value={effectiveTarget}
@@ -252,7 +267,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
                 setTarget(value);
               }}
             />
-            {isNew && (
+            {isNew && !configurable && (
               <Select
                 label="新来源的角色"
                 value={role}
@@ -266,6 +281,8 @@ function ImportLyricsForm(props: ImportLyricsProps) {
             <p className="hint import-replace">
               添加 {incomingCount} 个非空来源，已有来源（含主歌词）不变。
             </p>
+          ) : isNew && configurable ? (
+            <BranchFields compact draft={draft} branches={scope.branches} disabled={editingDisabled} onChange={setEditedDraft} />
           ) : isNew ? (
             <TextField
               label="新来源名称"
@@ -273,7 +290,7 @@ function ImportLyricsForm(props: ImportLyricsProps) {
               error={file && !newName ? '名称不能为空' : undefined}
               helper={scope.branches.some((b) => b.name === newName) ? '已有同名歌词轨，将另外新增一条。' : source ? '默认用所选来源的名称' : '默认用文件名'}
               disabled={editingDisabled}
-              onChange={setEditedName}
+              onChange={name => setEditedDraft({ ...draft, name })}
             />
           ) : (
             replaced && (
@@ -333,55 +350,58 @@ function ImportLyricsForm(props: ImportLyricsProps) {
   );
 }
 
-/** 粘贴文本（整体设计 §5.2）：追加到某个来源末尾，或新建翻译来源。提交后选中新加入的第一行。 */
-export function PasteLyricsDialog(props: {
+/** 粘贴只追加非空行，切换到提交后由后端返回的第一行。 */
+function PasteLyricsDialog(props: {
   session: EditorSession;
-  state: EditorState;
-  open: boolean;
+  dirtyIds?: ReadonlySet<string> | undefined;
   onClose: () => void;
   onLink: (branchId: string) => void;
 }) {
-  const { session, state } = props;
+  const { session, dirtyIds } = props;
+  const state = useObservable(session.state$);
   const branches = state.branches ?? [];
+  const configurable = session.supportsCommand('lyrics.addBranch');
   const [text, setText] = useState('');
   const [target, setTarget] = useState(state.branchId);
-  const [name, setName] = useState('翻译');
+  const [draft, setDraft] = useState(() => defaultBranchDraft(configurable ? 'voice' : 'translation', branches));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    if (!props.open) return;
-    setText('');
-    setTarget(session.state.branchId);
-    setName('翻译');
-    setError(undefined);
-  }, [props.open, session]);
 
   const isNew = target === NEW_TARGET;
   const appendTo = branches.find((b) => b.id === target);
   const count = pastedLineCount(text);
-  const ready = count > 0 && (isNew ? !!name.trim() : !!appendTo);
+  const conflict = !isNew && dirtyIds?.has(target);
+  const settings = branchSettings(draft);
+  const revision = state.summary.projectRevision;
+  const ready = count > 0 && (isNew ? !!settings.name : !!appendTo && !conflict) &&
+    !state.pendingCommands && !state.syncing && !state.refreshFailed && !state.summary.isReadOnly;
 
   const submit = async () => {
-    if (!ready || busy) return;
+    if (!ready || busy || session.isDisposed || session.state.summary.projectRevision !== revision) return;
     setBusy(true);
     setError(undefined);
     try {
       const response = await session.command({
         type: 'lyrics.appendText',
         text,
-        destination: isNew ? { kind: 'newTranslation', name: name.trim() } : { kind: 'existing', branchId: target },
-      });
+        destination: !isNew ? { kind: 'existing', branchId: target }
+          : configurable ? { kind: 'configuredBranch', ...settings } : { kind: 'newTranslation', name: settings.name },
+      }, { guard: current => current === revision });
       const result = response?.importResult;
       if (!result) {
         setError(session.state.notice?.message ?? '追加没有成功。');
         return;
       }
+      await session.waitForRefresh();
+      if (session.isDisposed) return;
       props.onClose();
       if (isNew) {
-        toast(`已新建翻译来源「${name.trim()}」，${result.lineCount} 行`, { label: '关联主歌词', run: () => props.onLink(result.selectedBranchId) });
+        const canLink = settings.timingMode === 'followPrimary' && session.supportsCommand('lyrics.linkPrimaryLine') &&
+          !(state.primaryBranchId && dirtyIds?.has(state.primaryBranchId));
+        toast('已新建分支「' + settings.name + '」，' + result.lineCount + ' 行',
+          canLink ? { label: '关联主歌词', run: () => props.onLink(result.selectedBranchId) } : undefined);
       } else {
-        toast(`已追加 ${result.lineCount} 行到「${appendTo?.name ?? ''}」末尾`);
+        toast('已追加 ' + result.lineCount + ' 行到「' + branchScopeName({ branchId: target, branches }) + '」末尾');
       }
     } finally {
       setBusy(false);
@@ -389,34 +409,50 @@ export function PasteLyricsDialog(props: {
   };
 
   const targetOptions = [
-    ...branches.map((b) => ({ value: b.id, label: `追加到「${b.name}」末尾` })),
-    { value: NEW_TARGET, label: '新建翻译来源' },
+    ...branches.map((b) => ({ value: b.id, label: '追加到「' + branchScopeName({ branchId: b.id, branches }) + '」末尾' })),
+    { value: NEW_TARGET, label: configurable ? '新建分支' : '新建翻译分支' },
   ];
-  const secondary = isNew || (appendTo && appendTo.id !== state.primaryBranchId);
-
   return (
     <FormDialog
-      open={props.open}
+      open
       headline="粘贴歌词"
       description="每个非空行成为一行歌词，不带时间。"
-      submitText={count > 0 ? `追加 ${count} 行` : '追加'}
+      submitText={count > 0 ? '追加 ' + count + ' 行' : '追加'}
       submitDisabled={!ready}
       busy={busy}
       onSubmit={() => void submit()}
       onClose={props.onClose}
       className="paste-dialog"
     >
-      <TextField label="歌词" value={text} rows={10} helper={`将追加 ${count} 行，空行跳过`} disabled={busy} onChange={setText} autoFocus className="paste-text" />
-      <div className="g2">
-        <Select label="追加到" value={target} options={targetOptions} disabled={busy} onChange={setTarget} />
-        {isNew && <TextField label="新来源名称" value={name} error={name.trim() ? undefined : '名称不能为空'} disabled={busy} onChange={setName} />}
-      </div>
-      {secondary && <p className="hint">追加的行可在“关联主歌词…”里与主歌词配对。</p>}
-      {error && (
-        <p className="errline" role="alert">
-          {error}
-        </p>
-      )}
+      <TextField label="歌词" value={text} rows={isNew ? 5 : 10} helper={'将追加 ' + count + ' 行，空行跳过'} disabled={busy} onChange={setText} autoFocus className="paste-text" />
+      <Select label="追加到" value={target} options={targetOptions} disabled={busy} onChange={setTarget} />
+      {isNew && (configurable ? <BranchFields compact draft={draft} onChange={setDraft} branches={branches} disabled={busy} />
+        : <TextField label="分支名称" value={draft.name} error={settings.name ? undefined : '名称不能为空'} disabled={busy} onChange={name => setDraft({ ...draft, name })} />)}
+      {conflict ? <p className="errline" role="alert">该分支有未保存的快编草稿。请先处理草稿，或改为新建分支。</p>
+        : !isNew && appendTo?.timingMode === 'followPrimary' && <p className="hint">追加的行可在“关联主歌词…”里与主歌词配对。</p>}
+      {error && <p className="errline" role="alert">{error}</p>}
     </FormDialog>
   );
+}
+
+export type AddLyricsMode = 'import' | 'paste' | 'report' | null;
+
+// 只保留本会话最近一次报告，快编收起行列表、切页后亦可查看。
+const reports = new WeakMap<EditorSession, ImportedReport>();
+export const hasImportReport = (session: EditorSession) => reports.has(session);
+
+export function AddLyricsDialogs(props: {
+  session: EditorSession;
+  adding: AddLyricsMode;
+  setAdding: (mode: AddLyricsMode) => void;
+  dirtyIds?: ReadonlySet<string> | undefined;
+  onLink: (branchId: string) => void;
+}) {
+  const { session, adding, setAdding, dirtyIds } = props;
+  const onClose = () => setAdding(null);
+  if (adding === 'import') return <ImportLyricsDialog open session={session} onClose={onClose} dirtyIds={dirtyIds}
+    onImported={imported => { reports.set(session, imported); setAdding('report'); }} />;
+  if (adding === 'paste') return <PasteLyricsDialog key={session.projectSessionId} session={session} dirtyIds={dirtyIds} onLink={props.onLink} onClose={onClose} />;
+  if (adding === 'report') return <ImportReportDialog open imported={reports.get(session) ?? null} onClose={onClose} />;
+  return null;
 }

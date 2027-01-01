@@ -42,7 +42,8 @@ export interface SkinLayout {
 
 export function workspaceLayout(layout: SkinLayout, page: LayoutPage): WorkspaceLayout {
   const merged = { ...layout.workspace, ...layout.pages?.[page] };
-  if (page === 'picture') merged.dock ??= 'beforeRight';
+  // 画面页的波形独占底部整行，切换检查器的停靠方式不会改变时间尺宽度。
+  if (page === 'picture') merged.dock ??= 'separate';
   // 页面和工作区必须看到同一有效模式，避免右栏被浮窗或固定栏接管后页面仍只显示单组参数。
   if (merged.quickPanel && (merged.floatingInspector || merged.pinnableInspector)) merged.quickPanel = false;
   return merged;

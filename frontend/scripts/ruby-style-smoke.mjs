@@ -109,13 +109,16 @@ async function clickLine(page) {
 
 let browser, page, createdId;
 const errors = [];
+let restoreLegacy;
 try {
   browser = await launchChrome({ headed: values.headed });
   browser.cdp.on((message) => { if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? 'exception'); });
   page = await browser.openPage(new URL(values.url).origin, { width: 1920, height: 1080 });
   await page.send('DOM.enable');
   await page.waitFor(shell.connected, '连接 Server');
+  restoreLegacy = await shell.useLegacyPages(page);
   await createWebProject(page, { audio, lyrics, name });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list .ll-text').length === 2`, '导入两行歌词', 120_000);
   await page.waitFor(`[...document.querySelectorAll('.stage-line.is-selected .st-ruby')].some(r => r.textContent.includes('あさひかがやき'))`, '第一句含日文注音', 30_000);
   await screenshot(page, 'imported');
@@ -187,6 +190,7 @@ try {
   }
   if (createdId) console.error(`隔离样式库可能保留临时模板 ${name} (${createdId})`);
 } finally {
+  await restoreLegacy?.().catch(error => console.warn('恢复旧版设置失败', error));
   if (browser) await browser.close();
   rmSync(assets, { recursive: true, force: true });
 }

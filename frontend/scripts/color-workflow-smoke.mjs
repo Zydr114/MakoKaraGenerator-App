@@ -60,6 +60,7 @@ const open = async () => {
 };
 const commands = [];
 let reads = 0;
+let restoreLegacy;
 try {
   await page.send('DOM.enable');
   await page.send('Network.enable');
@@ -98,6 +99,7 @@ try {
   await wait('!' + node('.app-settings'), '关闭设置');
   console.log('主题设置嵌套退出、RGB 限制与单次确认通过');
   await (port ? shell.newProject : createWebProject)(page, files);
+  restoreLegacy = await shell.useLegacyPages(page);
   await shell.goto(page, 'appearance');
   await click('.appearance-targets .at.line-row');
   await wait(`document.querySelector('.appearance-inspector .ihead')?.dataset.path.includes('第 1 行')`, '选择行');
@@ -163,6 +165,7 @@ try {
   await wait(revision + ' === ' + (rev + 3), '更改底色');
   await click('button', '关闭工程设置');
   await shell.goto(page, 'lyrics');
+  await shell.enterTiming(page);
   await ui.click(page, 'button', '演唱者', { scope: '.lyrics-toolbar', partial: true, timeout: 4500 });
   for (const name of ['甲', '乙']) {
     if (!await read(node('.performer-manager') + '.open')) await click('.performer-manager summary');
@@ -198,6 +201,7 @@ try {
   console.error(await read("document.body.innerText.slice(-740).replaceAll('\\n',' ')"));
   throw error;
 } finally {
+  await restoreLegacy?.().catch(error => console.warn('恢复旧版设置失败', error));
   await browser.close();
   rmSync(assets, { recursive: true, force: true });
 }

@@ -41,7 +41,7 @@ public static class SelfContainedVideoInput
             if (frameBytes <= 0 || frameBytes > 16 * 1024 * 1024) throw Budget();
 
             using OwnedMediaProcess decoder = OwnedMediaProcess.Start(FfmpegVideoFrameProvider.DefaultExecutableName,
-                ["-v", "error", "-f", "mov", "-protocol_whitelist", "file,pipe", "-enable_drefs", "0", "-use_absolute_path", "0",
+                ["-v", "error", "-nostdin", "-f", "mov", "-protocol_whitelist", "file,pipe", "-enable_drefs", "0", "-use_absolute_path", "0",
                     "-i", path, "-an", "-sn", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "-"]);
             using CancellationTokenRegistration decodeRegistration = deadline.Token.Register(decoder.Terminate);
             byte[] pixels = new byte[frameBytes];

@@ -1,7 +1,7 @@
 // 编排页的浏览器冒烟（W4 设计 §5、§9.5、§10.8、§11.8、§12.8、§13.10、§14.10、§15.8；界面改版批 5）：用真实 Chrome 走一遍 W4 第一批（骨架）、
 // 第二批（G18 快速布局）、第三批（G19 范围快速布局与片段）、第四批（G19-B 片段编辑）、第五批（G20 结构编辑）、第六批（G21 属性、G22 画布）、
 // 第七批（G23 前奏提示、G24 本句微调与进入动画）与第八批（片段成员）的验收链路。
-// 新建工程 → 顶栏“编排”位于“歌词”和“外观”之间 → 结构树（画面 → 常规，默认容器）与可编辑的属性 → ↑↓ 移动选中
+// 启用旧版界面 → 新建工程 → 顶栏同时显示画面、编排和外观 → 结构树（画面 → 常规，默认容器）与可编辑的属性 → ↑↓ 移动选中
 // → 歌词片段（单个容器以文字显示，使用默认布局的句数，片段列表为空、可以新建，前奏列表可用）
 // → 编排页的成片预览帧（与外观页相同）→ 切换页面播放头保持
 // → 卡拉 OK 双行：核对智能布局的双中心、关闭后原槽位归零、分两次撤销
@@ -258,6 +258,7 @@ async function snapshot(page, suffix) {
 const browser = values['desktop-port'] ? await connectDesktop({ port: values['desktop-port'] }) : await launchChrome({ headed: values.headed });
 let page;
 const errors = [];
+let restoreLegacy;
 try {
   browser.cdp.on((message) => {
     if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? 'exception');
@@ -276,13 +277,15 @@ try {
   }
   await page.send('DOM.enable');
   await shell.requireProjectHome(page);
+  restoreLegacy = await shell.useLegacyPages(page);
 
   // 1. 新建工程；顶栏页签顺序
   const fixtureName = `编排冒烟 ${Date.now()}`;
   await shell.newProject(page, { name: fixtureName, audio: wavPath, lyrics: lrcPath });
+  await shell.enterTiming(page);
   await page.waitFor(`document.querySelectorAll('.line-list .ll-text').length === 4`, '工作区显示 4 行', 120_000);
   const nav = await page.eval(`[...document.querySelectorAll('.app-bar .pages .page-label')].map((t) => t.textContent.trim()).join(',')`);
-  check(nav === '歌词,编排,外观', `新建工程（4 行），顶栏页签“编排”位于“歌词”和“外观”之间（${nav}）`);
+  check(nav === '歌词,画面,编排,外观', `新建工程（4 行），旧版界面保留画面并显示编排和外观（${nav}）`);
 
   // 2. 结构树与属性
   await gotoPage(page, 'orchestration', treeReady);
@@ -1597,14 +1600,13 @@ try {
   // 8. 加一个翻译来源：编排按新修订重读，新来源有自己的程序（R4 已修复）；它的快速布局不可用并写明原因（R7）
   await gotoPage(page, 'lyrics', `!!document.querySelector('.line-list')`);
   const before = Number(await page.eval(js(`return revision();`)));
-  await ui.menu(page, '歌词来源：', '管理来源…', { partial: true });
-  await ui.waitDialog(page, '管理来源');
-  await ui.click(page, 'button', '添加翻译来源', { scope: '@dialog' });
-  await ui.fill(page, '新来源名称', '中文', { scope: '@dialog' });
-  await ui.click(page, 'button', '添加', { scope: '@dialog' });
-  await page.waitFor(js(`return Number(revision()) === ${before + 1};`), '添加翻译来源', 10_000);
-  await ui.click(page, 'button', '关闭管理来源');
-  await ui.waitDialogClosed(page, '管理来源');
+  await ui.click(page, 'button', '新建分支');
+  await ui.waitDialog(page, '新建歌词分支');
+  await ui.click(page, '.seg-btn', '翻译', { scope: '@dialog' });
+  await ui.fill(page, '分支名称', '中文', { scope: '@dialog' });
+  await ui.clickInDialog(page, '创建并切换');
+  await page.waitFor(js(`return Number(revision()) === ${before + 1};`), '添加翻译分支', 10_000);
+  await ui.waitDialogClosed(page, '新建歌词分支');
   await gotoPage(page, 'orchestration', treeReady);
   await page.waitFor(js(`return sections().length === 2;`), '结构树出现新来源', 10_000);
   const added = await page.eval(js(`return { sections: sections(), path: path() };`));
@@ -1689,6 +1691,7 @@ try {
   }
   for (const message of errors) console.error(`  页面异常：${message}`);
 } finally {
+  await restoreLegacy?.().catch(error => console.warn('恢复旧版设置失败', error));
   if (page && values['desktop-port']) {
     await page.send('Emulation.clearDeviceMetricsOverride').catch(() => undefined);
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => undefined);

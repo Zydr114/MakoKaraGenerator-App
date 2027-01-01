@@ -190,7 +190,7 @@ internal static partial class ServerEndpoints
                 "project-sessions.commands.orchestration.updateLeadIn", "project-sessions.commands.orchestration.deleteLeadIn",
                 "project-sessions.commands.orchestration.createClip", "project-sessions.commands.orchestration.renameClip",
                 "project-sessions.commands.orchestration.setClipContainer", "project-sessions.commands.orchestration.deleteClip",
-                "project-sessions.commands.lyrics.addTranslationBranch", "project-sessions.commands.lyrics.configureBranch",
+                "project-sessions.commands.lyrics.addBranch", "project-sessions.commands.lyrics.addTranslationBranch", "project-sessions.commands.lyrics.configureBranch",
                 "project-sessions.commands.lyrics.removeBranch", "project-sessions.commands.lyrics.linkPrimaryLine",
                 "project-sessions.commands.lyrics.splitToken", "project-sessions.commands.lyrics.mergeToken",
                 "project-sessions.commands.lyrics.reorderToken", "project-sessions.commands.lyrics.resplitLine",

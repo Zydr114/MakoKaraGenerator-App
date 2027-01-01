@@ -29,6 +29,7 @@ interface MinimapDrag {
 
 export const TimelineMinimap = memo(function TimelineMinimap(props: {
   height?: number;
+  passive?: boolean;
   durationUs: number;
   viewport: Viewport;
   playheadUs: number;
@@ -203,7 +204,7 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
       ctx.fillRect(0, height - 1, width, 1);
     }
 
-    if (p.durationUs > 0) {
+    if (p.durationUs > 0 && !p.passive) {
       // 视口外轻度压暗
       ctx.fillStyle = p.palette.minimapDim;
       if (x0 > 0) ctx.fillRect(0, 0, x0, height);
@@ -221,11 +222,11 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
       ctx.fillRect(x0 + 1, 3, 2, height - 6);
       ctx.fillRect(Math.max(x0 + 1, x1 - 3), 3, 2, height - 6);
 
-      // 播放头细线
-      if (phX >= 0 && phX <= width) {
-        ctx.fillStyle = p.palette.playhead;
-        ctx.fillRect(Math.round(phX) - 0.5, 0, 1.5, height);
-      }
+    }
+    // 快编只显示全曲波形与播放头，外层滑杆负责跳转。
+    if (p.durationUs > 0 && phX >= 0 && phX <= width) {
+      ctx.fillStyle = p.palette.playhead;
+      ctx.fillRect(Math.round(phX) - 0.5, 0, 1.5, height);
     }
 
     ctx.restore();
@@ -233,7 +234,7 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
 
   useEffect(() => {
     draw(undefined, true);
-  }, [dpr, props.height, durationUs, viewport, playheadUs, peaks, analysis, analysisVersion, palette, draw]);
+  }, [dpr, props.height, props.passive, durationUs, viewport, playheadUs, peaks, analysis, analysisVersion, palette, draw]);
 
   // 后端峰值分块到达时失效缓存并刷新缩略波形
   useEffect(
@@ -377,7 +378,8 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
       <canvas
         ref={canvasRef}
         className="timeline-minimap-canvas"
-        aria-label="全曲总览导览条"
+        aria-label={props.passive ? undefined : "全曲总览导览条"}
+        aria-hidden={props.passive}
         style={{ height: props.height ?? MINIMAP_HEIGHT }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

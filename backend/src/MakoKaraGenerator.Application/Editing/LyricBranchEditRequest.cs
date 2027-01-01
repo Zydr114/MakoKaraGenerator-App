@@ -12,6 +12,19 @@ namespace MakoKaraGenerator.Application.Editing;
 public sealed record LyricTranslationBranchAddRequest(ProjectWorkspace ExpectedWorkspace, long ExpectedWorkspaceGeneration,
     LyricsDocument ExpectedLyrics, string Name, string? Language = null);
 
+/// <summary>空白、粘贴与文件新建共用。时间归歌词分支，动画归该分支的显示程序。</summary>
+public sealed record NewLyricBranchSettings(LyricBranchRole Role, LyricBranchTimingMode TimingMode,
+    LyricBranchAnimationPolicy AnimationPolicy, string? Language)
+{
+    internal bool IsValid => Role != LyricBranchRole.Primary && Enum.IsDefined(Role)
+        && Enum.IsDefined(TimingMode) && Enum.IsDefined(AnimationPolicy);
+
+    internal Project Apply(Project candidate, string branchId) => candidate with
+    {
+        LyricPresentation = candidate.LyricPresentation.SetBranch(new() { BranchId = branchId, AnimationPolicy = AnimationPolicy }),
+    };
+}
+
 /// <summary>明确来源的完整原记录，防止删除或配置覆盖晚到的输入。</summary>
 /// <param name="ExpectedWorkspace">捕获输入的工作区。</param>
 /// <param name="ExpectedWorkspaceGeneration">捕获输入的工作区代次。</param>

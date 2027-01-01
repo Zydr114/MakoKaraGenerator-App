@@ -83,7 +83,7 @@ public sealed class NewProjectPreparationService
                 return new(Error: new(NewProjectPreparationErrorCode.NoAudioStream, nameof(NewProjectPreparationRequest.AudioPath)));
         }
 
-        LyricsDocument? document = null;
+        Project project;
         LyricsImportReport? report = null;
         if (lyricsSource is not null)
         {
@@ -92,6 +92,9 @@ public sealed class NewProjectPreparationService
             {
                 lyrics = await Task.Run(() => LyricsImportEditUseCase.Prepare(
                     lyricsSource, lyricsOptions, loaded?.Peaks.DurationUs ?? 0), cancellationToken).ConfigureAwait(false);
+                project = Project.Create(name, composition, lyrics.Document);
+                var bound = ImportedPerformers.Bind(project, lyrics);
+                project = project with { Lyrics = bound.Document, Performers = bound.Performers };
             }
             catch (Exception error) when (IsInputFailure(error))
             {
@@ -101,11 +104,9 @@ public sealed class NewProjectPreparationService
             cancellationToken.ThrowIfCancellationRequested();
             if (lyrics.Document.Lines.IsEmpty)
                 return new(Error: new(NewProjectPreparationErrorCode.EmptyLyrics, nameof(NewProjectPreparationRequest.LyricsSource)));
-            document = lyrics.Document;
             report = lyrics.Report;
         }
-
-        Project project = Project.Create(name, composition, document);
+        else project = Project.Create(name, composition);
         if (audioPath is not null) project = ProjectMediaEditor.SetAudioPath(project, audioPath);
         var validation = ProjectValidator.Validate(project, ValidationContext.Open);
         if (validation.HasErrors)

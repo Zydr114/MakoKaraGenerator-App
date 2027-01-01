@@ -31,7 +31,7 @@
   "colorRoleStage": "ステージ背景",
   "colorRoleStageUse": "プレビューとタイムラインの領域",
   "colorRolesNote": "レンダリング映像の色はスタイルテンプレートで決まり、UI テーマの影響を受けません。",
-  "experimentalHeading": "実験的機能",
-  "experimentalPictureLabel": "実験的な画面ページを有効にする",
-  "experimentalPictureDesc": "レイアウトと外観を同じページで調整します。オフにすると、開いている画面ページは外観ページに切り替わります。"
+  "workspaceHeading": "編集ワークスペース",
+  "legacyInterfaceLabel": "旧版インターフェースを有効にする",
+  "legacyInterfaceDesc": "「画面」の隣に独立した「レイアウト」と「外観」ページを表示します。オフにすると、開いている旧版ページは「画面」に切り替わります。"
 }

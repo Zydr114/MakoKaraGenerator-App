@@ -98,7 +98,7 @@ export function EffectParamsTab({ store, state, model, onPickTemplate }: {
       )}
       {!direct.length && !inherited.length && !sourceError && (
         <Note className="appearance-pane-note">{applications.status === 'loading' ? '正在更新模板分配…'
-          : onPickTemplate ? <>尚未分配效果配方。<Button size="sm" variant="text" onPress={onPickTemplate}>去外观选模板</Button></>
+          : onPickTemplate ? <>尚未分配效果配方。<Button size="sm" variant="text" onPress={onPickTemplate}>选择效果模板</Button></>
           : '没有分配效果配方。可在上方选择含效果的模板。'}</Note>
       )}
       {(direct.length > 0 || inherited.length > 0) && (

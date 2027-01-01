@@ -23,7 +23,7 @@ import { Tabs } from '../ui/Tabs';
 import { cls } from '../ui/cls';
 import { Note } from '../workspace/panel';
 
-function currentShortcuts(pictureEnabled: boolean) {
+function currentShortcuts(legacyEnabled: boolean) {
   const prefs = loadTimingPreferences();
   const keys = (...actions: TimingActionId[]) => actions.flatMap(action =>
     timingKeyLabels(action, prefs.keymapOverrides).map(binding => binding.split('+')));
@@ -46,11 +46,13 @@ function currentShortcuts(pictureEnabled: boolean) {
     { keys: keys('closeBeat'), action: '切换停顿标记', scope: '歌词编辑' },
     { keys: [['Alt', '←'], ['Alt', '→']], action: '所选文本单元按帧微调', scope: '歌词编辑' },
     { keys: [['Backspace'], ['Delete']], action: '清除选中时间', scope: '歌词编辑' },
-    { keys: [['空格']], action: '播放／暂停', scope: pictureEnabled ? '画面、编排、外观' : '编排、外观' },
-    { keys: [['←'], ['→'], ['↑'], ['↓']], action: '选择文本单元或行', scope: pictureEnabled ? '画面、外观' : '外观' },
-    { keys: [['Delete']], action: '删除所选对象', scope: '编排' },
-    ...(pictureEnabled ? [{ keys: [['Delete']], action: '删除已聚焦的结构树或画布节点', scope: '画面' }] : []),
-    { keys: [['方向键'], ['Shift', '方向键']], action: '画布聚焦时，所选容器移动 1 px，加 Shift 移动 10 px', scope: '编排' },
+    { keys: [['空格']], action: '播放／暂停', scope: legacyEnabled ? '画面、编排、外观' : '画面' },
+    { keys: [['←'], ['→'], ['↑'], ['↓']], action: '选择文本单元或行', scope: legacyEnabled ? '画面、外观' : '画面' },
+    { keys: [['Delete']], action: '删除已聚焦的结构树或画布节点', scope: '画面' },
+    ...(legacyEnabled ? [
+      { keys: [['Delete']], action: '删除所选对象', scope: '编排' },
+      { keys: [['方向键'], ['Shift', '方向键']], action: '画布聚焦时，所选容器移动 1 px，加 Shift 移动 10 px', scope: '编排' },
+    ] : []),
     { keys: [['Esc']], action: '撤回输入、取消拖动、关闭弹层', scope: '全局' },
   ];
 }
@@ -64,8 +66,8 @@ export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
 export function AppSettings(props: {
   open: boolean;
   initialTab?: AppSettingsTab | undefined;
-  pictureEnabled: boolean;
-  onPictureChange: (enabled: boolean) => void;
+  legacyEnabled: boolean;
+  onLegacyChange: (enabled: boolean) => void;
   onClose: () => void;
   onAbout: () => void;
 }) {
@@ -103,11 +105,11 @@ export function AppSettings(props: {
       {tab === 'appearance' ? <>
         <AppearanceSettings />
         <section className="sset">
-          <h4>{t('settings.experimentalHeading')}</h4>
-          <Switch label={t('settings.experimentalPictureLabel')} checked={props.pictureEnabled} onChange={props.onPictureChange}
-            description={t('settings.experimentalPictureDesc')} />
+          <h4>{t('settings.workspaceHeading')}</h4>
+          <Switch label={t('settings.legacyInterfaceLabel')} checked={props.legacyEnabled} onChange={props.onLegacyChange}
+            description={t('settings.legacyInterfaceDesc')} />
         </section>
-      </> : tab === 'market' ? <MarketSettings /> : <Shortcuts pictureEnabled={props.pictureEnabled} />}
+      </> : tab === 'market' ? <MarketSettings /> : <Shortcuts legacyEnabled={props.legacyEnabled} />}
     </Sheet>
   );
 }
@@ -353,8 +355,8 @@ function Role(props: { role: ColorRole; name: string; use: string }) {
   );
 }
 
-function Shortcuts({ pictureEnabled }: { pictureEnabled: boolean }) {
-  const shortcuts = currentShortcuts(pictureEnabled);
+function Shortcuts({ legacyEnabled }: { legacyEnabled: boolean }) {
+  const shortcuts = currentShortcuts(legacyEnabled);
   return (
     <section className="sset">
       <p>在歌词页的“打轴设置”中可自定义打拍、收尾、撤回和播放键。输入文字时，按键用于输入。</p>

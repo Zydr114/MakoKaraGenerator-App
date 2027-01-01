@@ -200,13 +200,13 @@ export const ui = {
   },
 };
 
-const PAGE_LABEL = { home: '首页', lyrics: '歌词', picture: '画面（实验性）', orchestration: '编排', appearance: '外观', library: '样式库' };
+const PAGE_LABEL = { home: '首页', lyrics: '歌词', picture: '画面', orchestration: '编排', appearance: '外观', library: '样式库' };
 
 /** 外壳（界面改版 §2.5）：连接就绪的判断、顶栏切页面、工程菜单。 */
 export const shell = {
   /** 页面表达式：状态胶囊写着已连接。 */
   connected: `document.querySelector('.status-chip')?.dataset.connection === 'ready'`,
-  /** 页面表达式：有工程打开（顶栏有歌词、编排、外观页签）。 */
+  /** 页面表达式：有工程打开（顶栏有编辑页签）。 */
   projectOpen: `!!document.querySelector('.app-bar .pages')`,
 
   /** 冒烟脚本只从首页开始，避免操作已经打开的工程或接管已有弹窗。 */
@@ -231,11 +231,39 @@ export const shell = {
     }
   },
 
+  /** 通过可见设置切换旧版页面，并返回操作前的值。 */
+  async setLegacyInterface(page, enabled) {
+    await ui.click(page, 'button', '应用设置', { scope: '.app-bar' });
+    const opts = { scope: '.app-settings' };
+    await ui.wait(page, 'switch', '启用旧版界面', opts);
+    const original = await ui.isSelected(page, 'switch', '启用旧版界面', opts);
+    await ui.setChecked(page, 'switch', '启用旧版界面', enabled, opts);
+    for (const type of ['keyDown', 'keyUp']) {
+      await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    }
+    await page.waitFor("!document.querySelector('.app-settings')", '关闭应用设置');
+    return original;
+  },
+
+  /** 明确依赖旧版页面的测试在独立实例首页调用，结束时恢复原偏好。 */
+  async useLegacyPages(page) {
+    const previous = await shell.setLegacyInterface(page, true);
+    return async () => {
+      if (!previous) await shell.setLegacyInterface(page, false);
+    };
+  },
+
   /** 顶栏切页面：value 是 home、lyrics、picture、orchestration、appearance、library，或者按钮名。 */
   async goto(page, value) {
     await ui.click(page, 'button', PAGE_LABEL[value] ?? value, { scope: '.app-bar' });
     // 真实点击把焦点留在顶栏按钮上，之后关对话框时焦点会回到它，抢走脚本刚聚焦的输入框；切完页面放回 body
     await page.eval(`document.activeElement?.blur()`);
+  },
+
+  /** 首次进入歌词页默认全文快编，切到打轴后再操作逐字画布。 */
+  async enterTiming(page) {
+    await ui.click(page, '[role=radio]', '打轴', { scope: '.lyrics-toolbar', timeout: 120_000 });
+    await page.waitFor(`!!document.querySelector('.lyrics-stage-shell.mode-timing')`, '显示打轴画布');
   },
 
   /** 新建工程对话框右边文件检查里一项（audio、lyrics）的状态：none、loading、ok、warn、error。 */

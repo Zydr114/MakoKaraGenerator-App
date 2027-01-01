@@ -4,6 +4,7 @@ import type { EditCopyRequest, ReturnTrial } from './appearance/AppearancePanels
 import { AppearanceStore } from './appearance/appearance-store';
 import { AudioController } from './audio/audio-controller';
 import { hasAttachedAgent, McpGrantStore, NO_MCP } from './collaboration/mcp-grants';
+import { hasPendingReview, prepareReviewClose } from './collaboration/review-registry';
 import { client, renderDevice, useConnection } from './connection';
 import { ExportStore } from './export/export-store';
 import { EstimateReviewButton } from './export/EstimateReviewButton';
@@ -29,7 +30,7 @@ import { closeProject, saveEditorProject } from './session/project-files';
 import { flushDesktopPreviewOperations, suspendProjectPreviewForClose } from './preview/gpu-preview-controller';
 import { ProjectColorSources } from './session/ProjectColorSources';
 import { SharedPreviewProvider } from './preview/PreviewPanel';
-import { askCloseUnsaved, DialogHost } from './ui/dialogs';
+import { askCloseUnsaved, confirmAction, DialogHost } from './ui/dialogs';
 import { toast, ToastHost } from './ui/feedback';
 import { followBandOnTab } from './timeline/track-navigation';
 import { useObservableSelector } from './ui/hooks';
@@ -55,6 +56,7 @@ const LazyDeepLinkInstallDialog = retryableLazy(() => import('./market/DeepLinkI
 export function App() {
   const snapshot = useConnection();
   const [session, setSession] = useState<EditorSession | null>(null);
+  const [closing, setClosing] = useState<EditorSession | null>(null);
   const legacy = useLegacyInterface();
   const [requestedPage, setPage] = useState<Page>('home');
   const [editPage, setEditPage] = useState<EditPage>('lyrics');
@@ -202,12 +204,12 @@ export function App() {
     };
   }, [drafts]);
 
-  // 桌面版关窗会连后端一起停掉（浏览器关标签页不会），所以工程有未保存的修改时也要拦下：桌面主进程关窗前派发 beforeunload 来问。
+  // 批注草稿在当前标签页内。桌面关窗还会停止后端，因此同时检查工程修改。
   useEffect(() => {
-    if (!session || !window.makoDesktopPreview) return;
+    if (!session) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       const { summary } = session.state;
-      if (summary.isDirty && !summary.isReadOnly) event.preventDefault();
+      if (hasPendingReview(session) || (window.makoDesktopPreview && summary.isDirty && !summary.isReadOnly)) event.preventDefault();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
@@ -312,7 +314,7 @@ export function App() {
 
   /** 关闭工程：有未保存的修改先问（保存后关闭、不保存、取消）。 */
   const close = async () => {
-    if (!session) return;
+    if (!session || closing === session) return;
     const revision = session.state.summary.projectRevision;
     let policy: 'requireClean' | 'discard' = 'requireClean';
     if (session.state.summary.isDirty) {
@@ -326,7 +328,15 @@ export function App() {
       if (choice === 'discard') policy = 'discard';
     }
     let resumePreview: (() => void) | undefined;
+    setClosing(session);
     try {
+      if (!await prepareReviewClose(session, () => confirmAction({
+        headline: '放弃未保存的批注并关闭工程？',
+        description: '部分批注或总体意见尚未保存。取消关闭可继续编辑，放弃后将丢失这些本地输入。',
+        confirmText: '放弃并关闭',
+        danger: true,
+      }))) return;
+      if (session.isDisposed) return;
       resumePreview = await suspendProjectPreviewForClose(session.projectSessionId);
       if (session.isDisposed || session.latestRevision !== revision) throw new Error('工程已变化，请检查后重新关闭。');
       await closeProject(client, session.projectSessionId, policy);
@@ -335,6 +345,8 @@ export function App() {
     } catch (error) {
       resumePreview?.();
       session.notify({ level: 'error', message: `关闭失败：${errorText(error)}` });
+    } finally {
+      setClosing(null);
     }
   };
 
@@ -400,7 +412,7 @@ export function App() {
         onAbout={() => setAboutOpen(true)}
       />
       <ProjectColorSources client={client} session={session} audio={audio}>
-      <main className="app-main">
+      <main className="app-main" inert={!!session && closing === session && page === 'picture'}>
         <SharedPreviewProvider key={session?.projectSessionId ?? 'no-project'} active={page === 'picture' || page === 'appearance' || page === 'orchestration'}>
         {page === 'lyrics' && session ? (
           <LazyPageBoundary resetKey="lyrics" label="歌词工作区" onRetry={LazyWorkspace.reload}>

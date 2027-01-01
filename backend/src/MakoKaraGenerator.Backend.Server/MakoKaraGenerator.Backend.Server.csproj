@@ -17,6 +17,8 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../web/openapi.json" LogicalName="MakoKaraGenerator.Backend.Server.openapi.json" />
+    <EmbeddedResource Include="Mcp/skills/makokara/SKILL.md" LogicalName="makokara/SKILL.md" />
+    <EmbeddedResource Include="Mcp/skills/makokara/references/*.md" LogicalName="makokara/references/%(Filename)%(Extension)" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <None Update="Mcp/ModelContextProtocol-LICENSE.txt" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" TargetPath="notices/ModelContextProtocol-LICENSE.txt" />

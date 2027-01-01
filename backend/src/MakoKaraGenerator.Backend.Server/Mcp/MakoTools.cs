@@ -34,13 +34,16 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
     }
 
     [McpServerTool(Name = "mako_attach", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("连接用户已授权的当前工程。返回后续请求必需的 bindingId 和工程修订。")]
+    [Description("连接用户已授权的当前工程。返回后续请求必需的 bindingId、工程修订和内置 Skill 引导。")]
     public Task<CallToolResult> Attach(CancellationToken cancellationToken) =>
-        grants.Attach(Grant) ? Status(Grant.BindingId, cancellationToken) : Task.FromResult(Unbound());
+        grants.Attach(Grant) ? ReadStatus(Grant.BindingId, true, cancellationToken) : Task.FromResult(Unbound());
 
     [McpServerTool(Name = "mako_status", ReadOnly = true, OpenWorld = false)]
     [Description("读取已连接工程的当前摘要、修订、授权范围和到期时间。")]
-    public async Task<CallToolResult> Status(string bindingId, CancellationToken cancellationToken)
+    public Task<CallToolResult> Status(string bindingId, CancellationToken cancellationToken) =>
+        ReadStatus(bindingId, false, cancellationToken);
+
+    private async Task<CallToolResult> ReadStatus(string bindingId, bool introduce, CancellationToken cancellationToken)
     {
         var grant = Grant;
         if (!grants.Bound(grant, bindingId)) return Unbound();
@@ -51,10 +54,11 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
         {
             bindingId, grant.AllowEdit, grant.AllowLibrary, grant.Local, expiresAtUtc = grant.Expires, grant.CheckpointCount, grant.Round,
             grant.Paused, grant.LastEditRevision,
+            skill = introduce ? MakoMcpSkills.Introduction : null,
             review = review is null ? null : new
             {
                 review.RoundId, review.State, review.ProjectRevision, review.ReviewRevision, review.Summary,
-                review.Error, review.Film, noteCount = review.Notes.Length,
+                review.Error, review.Film, review.Preview, noteCount = review.Notes.Length,
                 needsReconcile = ReviewJournal.NeedsReconcile(review, p.ProjectRevision),
             },
             project = new

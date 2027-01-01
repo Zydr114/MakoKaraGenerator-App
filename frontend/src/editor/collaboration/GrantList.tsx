@@ -22,16 +22,28 @@ export function GrantList({ store, state, attachedOnly = false }: {
               <div>
                 <div className="mcp-row">
                   <GrantStatus grant={grant} known={state.status === 'ready'} />
-                  <strong>{grant.allowEdit ? '可编辑' : '只读'}</strong>
+                  {grant.allowEdit && grant.paused && state.status === 'ready'
+                    ? <Tag tone="warn">写入已暂停</Tag>
+                    : <strong>{grant.allowEdit ? '可编辑' : '只读'}</strong>}
                   <span title={grant.grantId}>…{grant.grantId.slice(-8)}</span>
                 </div>
                 <span>有效至 <time dateTime={grant.expiresAtUtc}>{expiry.format(Date.parse(grant.expiresAtUtc))}</time>
                   {grant.allowEdit && ` · 已创建 ${grant.checkpointCount} 个恢复点`}</span>
+                {grant.lastEditRevision != null && <div>Agent 最近修改 · 修订 {grant.lastEditRevision}</div>}
               </div>
-              <Button size="sm" variant="outlined" icon="link_off" isDisabled={state.busy}
-                onPress={() => void store.revoke(grant.grantId)}>
-                {grant.attached ? '断开并撤销' : '撤销'}
-              </Button>
+              <div className="mcp-row">
+                {grant.allowEdit && (
+                  <Button size="sm" variant="tonal" icon={grant.paused ? 'play_arrow' : 'pause'}
+                    isDisabled={state.busy || state.status !== 'ready'}
+                    onPress={() => void store.setPaused(grant.grantId, !grant.paused)}>
+                    {grant.paused ? '恢复写入' : '暂停写入'}
+                  </Button>
+                )}
+                <Button size="sm" variant="outlined" icon="link_off" isDisabled={state.busy}
+                  onPress={() => void store.revoke(grant.grantId)}>
+                  {grant.attached ? '断开并撤销' : '撤销'}
+                </Button>
+              </div>
             </li>
           ))}
         </ul>

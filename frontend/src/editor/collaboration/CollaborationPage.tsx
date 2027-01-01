@@ -10,7 +10,7 @@ export function CollaborationPage({ session, store, onSettings, onBack }: {
 }) {
   const summary = useObservableSelector(session.state$, s => s.summary);
   const state = useObservable(store.state$);
-  const editable = state.grants.some(g => g.attached && g.allowEdit);
+  const writer = state.grants.find(g => g.attached && g.allowEdit);
   return (
     <div className="mcp-workspace">
       <section className="mcp-page" aria-label="Agent 协作">
@@ -26,14 +26,15 @@ export function CollaborationPage({ session, store, onSettings, onBack }: {
             <Tag tone="accent">修订 {summary.projectRevision}</Tag>
             {summary.isDirty && <Tag tone="warn">未保存</Tag>}
           </div>
-          <p>{editable ? 'Agent 的修改会直接同步到工程。你可以随时返回编辑，查看画面或撤销最近一次修改。'
-            : '当前连接仅可读取工程。'}</p>
+          <p>{!writer ? '当前连接仅可读取工程。' : writer.paused
+            ? '已暂停 Agent 写入。连接仍然有效，Agent 可以继续读取工程。'
+            : 'Agent 的修改会直接同步到工程。需要接管时，可先暂停写入，再返回编辑。'}</p>
         </section>
         <section className="sset">
           <h4>已连接的授权</h4>
           <GrantList store={store} state={state} attachedOnly />
         </section>
-        {editable && (
+        {writer && (
           <section className="sset">
             <h4>恢复到本轮开始前</h4>
             <p>每轮开始前会备份工程。在首页选择「从备份恢复…」，查找名称中带有「MCP R」和修订号的备份。恢复会打开独立副本，原工程保持不变。</p>

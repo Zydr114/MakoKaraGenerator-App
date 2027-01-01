@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ObservableValue, type MakoClient } from '../../src/client';
-import type { McpGrantDto, McpStatusResponse } from '../../src/protocol';
+import { revision, type McpGrantDto, type McpStatusResponse } from '../../src/protocol';
 import { CollaborationPage } from '../../src/editor/collaboration/CollaborationPage';
 import { hasAttachedAgent, McpGrantStore } from '../../src/editor/collaboration/mcp-grants';
 import type { EditorSession } from '../../src/editor/session/editor-session';
@@ -15,7 +15,7 @@ vi.mock('../../src/editor/shell/StatusChip', () => ({ StatusChip: () => null }))
 
 const status = (...grants: McpGrantDto[]): McpStatusResponse => ({ protocolVersion: '1', grants });
 const grant = (overrides: Partial<McpGrantDto> = {}): McpGrantDto => ({
-  projectSessionId: 'p', grantId: 'grant-001', allowEdit: false, attached: false, checkpointCount: 0,
+  projectSessionId: 'p', grantId: 'grant-001', allowEdit: false, attached: false, checkpointCount: 0, paused: false,
   expiresAtUtc: new Date(Date.now() + 60_000).toISOString(), ...overrides,
 });
 const token = 'mcp-secret-credential';
@@ -24,6 +24,7 @@ const receipt = (allowEdit: boolean) => ({ grant: grant({ allowEdit }), token, e
 const mcp = {
   status: vi.fn<MakoClient['mcp']['status']>(),
   createGrant: vi.fn<MakoClient['mcp']['createGrant']>(),
+  setPaused: vi.fn<MakoClient['mcp']['setPaused']>(),
   revokeGrant: vi.fn<MakoClient['mcp']['revokeGrant']>(),
 };
 let store: McpGrantStore;
@@ -38,6 +39,9 @@ beforeEach(() => {
   root = createRoot(container);
   mcp.status.mockReset().mockResolvedValue(status());
   mcp.createGrant.mockReset().mockImplementation(async (_, edit) => receipt(edit));
+  mcp.setPaused.mockReset().mockImplementation(async (_, paused) => status(grant({
+    attached: true, allowEdit: true, checkpointCount: 2, paused, lastEditRevision: revision('4'),
+  })));
   mcp.revokeGrant.mockReset().mockResolvedValue(status());
   const client = { mcp, state$: new ObservableValue({ serverOffsetMs: 3000 }) } as unknown as MakoClient;
   store = new McpGrantStore(client, 'p');
@@ -171,6 +175,9 @@ it('设置默认只读，令牌可复制、按需显隐，切出面板后不可�
   await settings(editor);
   expect(document.body.textContent).not.toContain(token);
   expect(document.body.textContent).not.toContain('复制令牌');
+  expect(document.body.textContent).not.toContain('暂停写入');
+  await store.setPaused('grant-001', true);
+  expect(mcp.setPaused).not.toHaveBeenCalled();
   await click('撤销');
   expect(mcp.revokeGrant).toHaveBeenCalledWith('grant-001');
 });
@@ -191,6 +198,15 @@ it('显式允许编辑后才能签发可写授权，独立协作页显示修订�
   expect(container.textContent).toContain('修订 5');
   expect(container.textContent).toContain('已创建 2 个恢复点');
   expect(container.textContent).toContain('从备份恢复');
+  await click('暂停写入');
+  expect(mcp.setPaused).toHaveBeenCalledWith('grant-001', true);
+  expect(hasAttachedAgent(store.state$.get())).toBe(true);
+  expect(container.textContent).toContain('写入已暂停');
+  expect(container.textContent).toContain('Agent 可以继续读取工程');
+  expect(container.textContent).toContain('Agent 最近修改 · 修订 4');
+  await click('恢复写入');
+  expect(mcp.setPaused).toHaveBeenCalledWith('grant-001', false);
+  expect(container.textContent).not.toContain('写入已暂停');
   await click('断开并撤销');
   expect(hasAttachedAgent(store.state$.get())).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { ObservableValue, type MakoClient } from '../../client';
-import type { McpCreateGrantResponse, McpGrantDto } from '../../protocol';
+import type { McpCreateGrantResponse, McpGrantDto, McpStatusResponse } from '../../protocol';
 
 export interface McpState {
   grants: McpGrantDto[];
@@ -85,17 +85,29 @@ export class McpGrantStore {
     }
   }
 
-  async revoke(grantId: string) {
+  revoke(grantId: string) {
+    return this.changeGrant(grantId, () => this.client.mcp.revokeGrant(grantId), '无法确认是否已撤销，请检查授权状态。');
+  }
+
+  setPaused(grantId: string, paused: boolean) {
+    const { grants, status } = this.state$.get();
+    const grant = grants.find(g => g.grantId === grantId);
+    if (status !== 'ready' || !grant?.allowEdit || grant.paused === paused) return;
+    return this.changeGrant(grantId, () => this.client.mcp.setPaused(grantId, paused),
+      '无法确认写入权限是否已更改，请检查授权状态。');
+  }
+
+  private async changeGrant(grantId: string, change: () => Promise<McpStatusResponse>, error: string) {
     const { grants, busy, status } = this.state$.get();
     if (!this.watching || busy || !grants.some(g => g.grantId === grantId)) return;
     this.cancelRead();
     const generation = this.generation;
     this.state$.set({ grants, status, busy: true });
     try {
-      const result = await this.client.mcp.revokeGrant(grantId);
+      const result = await change();
       if (generation === this.generation) this.update({ grants: result.grants, busy: false, status: 'ready' });
     } catch {
-      if (generation === this.generation) this.reconcile('无法确认是否已撤销，请检查授权状态。');
+      if (generation === this.generation) this.reconcile(error);
     }
   }
 

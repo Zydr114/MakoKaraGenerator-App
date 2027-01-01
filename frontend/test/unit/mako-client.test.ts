@@ -63,7 +63,7 @@ it('GUI 管理 MCP 授权使用客户端身份，签发的凭证仅交给调用�
   const client = await connect(fake, (entry) => exchanges.push(entry));
   const grant = {
     grantId: 'g1', projectSessionId: 'p1', allowEdit: false,
-    expiresAtUtc: '2030-01-01T00:00:00Z', attached: false, checkpointCount: 0,
+    expiresAtUtc: '2030-01-01T00:00:00Z', attached: false, checkpointCount: 0, paused: false,
   };
   const receipt = { grant, token: 'private-mcp-token', endpoint: 'http://127.0.0.1:4000/mcp', protocolVersion: '1' };
   fake.route('POST', '/api/v1/mcp/grants', () => json(201, receipt));
@@ -78,6 +78,30 @@ it('GUI 管理 MCP 授权使用客户端身份，签发的凭证仅交给调用�
   expect(calls[2]?.body).toBeNull();
   expect(exchanges).toContainEqual(expect.objectContaining({ label: 'mcp.createGrant', responseBody: { ...receipt, token: '***' } }));
   expect(JSON.stringify(exchanges)).not.toContain(receipt.token);
+});
+
+it('暂停与恢复 Agent 写入按授权提交带回执的请求，网络重试沿用同一请求标识', async () => {
+  const fake = createFakeFetch();
+  const backend = installFakeBackend(fake);
+  const client = await connect(fake);
+  const path = '/api/v1/mcp/grants/g1/pause';
+  let retries = 0;
+  fake.route('POST', path, req => {
+    if (retries++ === 0) throw new TypeError('fetch failed');
+    const { paused } = req.body as { paused: boolean };
+    return json(200, { protocolVersion: '1', grants: [{
+      grantId: 'g1', projectSessionId: 'p1', allowEdit: true, attached: true, paused,
+      lastEditRevision: '7', checkpointCount: 1, expiresAtUtc: '2030-01-01T00:00:00Z',
+    }] });
+  });
+  await expect(client.mcp.setPaused('g1', true)).resolves.toMatchObject({ grants: [{ paused: true, lastEditRevision: '7' }] });
+  await expect(client.mcp.setPaused('g1', false)).resolves.toMatchObject({ grants: [{ paused: false }] });
+  const calls = fake.calls.filter(c => c.path === path);
+  expect(calls).toHaveLength(3);
+  for (const call of calls) expect(call.headers.get('authorization')).toBe(`Bearer ${backend.accessToken}`);
+  expect(calls[0]?.body).toEqual({ paused: true, metadata: expect.objectContaining({ requestId: expect.any(String) }) });
+  expect(calls[1]?.body).toEqual(calls[0]?.body);
+  expect(calls[2]?.body).toMatchObject({ paused: false });
 });
 
 describe('MakoClient 请求重试', () => {

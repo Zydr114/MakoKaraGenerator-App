@@ -11,6 +11,13 @@ export function frameTimeUs(film: Rate, frame: number): number {
   return Number(BigInt(frame) * 1_000_000n * BigInt(film.fpsDenominator) / BigInt(film.fpsNumerator));
 }
 
+/** frameTimeUs 向下取整的逆运算。直接 floor(t * fps) 会把 29.97 fps 的 33366 微秒判成第 0 帧。 */
+export function frameAtTimeUs(rate: Rate, us: number): number {
+  const next = BigInt(Math.max(0, Math.floor(us))) + 1n;
+  const index = (next * BigInt(rate.fpsNumerator) - 1n) / (1_000_000n * BigInt(rate.fpsDenominator));
+  return Math.min(Number(index), rate.frameCount - 1);
+}
+
 /** 只接受解码帧的 PTS。容忍容器时间基舍入到毫秒，拒绝帧间歧义和越界值。 */
 export function decodedFrame(film: Rate, mediaTime: number): number | undefined {
   if (!Number.isFinite(mediaTime) || mediaTime < 0) return;
@@ -41,4 +48,11 @@ export function videoRegion(a: VideoPoint, b: VideoPoint): ReviewRegionDto | und
   const width = Math.abs(a.x - b.x);
   const height = Math.abs(a.y - b.y);
   if (width > 0 && height > 0) return { x, y, width, height };
+}
+
+/** 用一小块画面保存点击位置，区域始终落在有效画幅内。 */
+export function pointRegion({ x, y }: VideoPoint): ReviewRegionDto {
+  const left = Math.max(0, x - 0.01);
+  const top = Math.max(0, y - 0.01);
+  return { x: left, y: top, width: Math.min(1, x + 0.01) - left, height: Math.min(1, y + 0.01) - top };
 }

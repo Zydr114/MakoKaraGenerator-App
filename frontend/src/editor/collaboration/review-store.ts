@@ -1,4 +1,5 @@
 import { BackendError, ObservableValue, type MakoClient } from '../../client';
+import { revision } from '../../protocol';
 import type { CollaborationResponse, ReviewChangeRequest, ReviewNoteDto, ReviewRoundDto, Revision } from '../../protocol';
 
 export interface ReviewContent { notes: ReviewNoteDto[]; feedback: string }
@@ -10,12 +11,23 @@ interface ReviewState {
   loadError: boolean;
   writeError: string | undefined;
 }
-export type Decision = Exclude<ReviewChangeRequest['action'], 'draft'>;
+export type Decision = Exclude<ReviewChangeRequest['action'], 'draft' | 'start'>;
+
+export function reviewSource(round: Pick<ReviewRoundDto, 'preview' | 'film'>) {
+  return round.preview ?? round.film;
+}
+
+/** 旧版视频仍可提交、完成。开启当前版本之前，不能丢弃另一版本尚未提交的意见。 */
+export function canStartReview(state: ReviewState) {
+  const head = state.data?.rounds[0];
+  if (!state.data || state.writing || state.loadError || head?.state === 'rendering') return false;
+  return head?.state !== 'pending' || (!state.drafts.has(head.roundId) && !head.feedback?.trim() && !head.notes.length);
+}
 
 /** 与宿主一致，只能越过开头连续的失败记录。正在生成或已有新成片时，禁止对齐更早的意见。 */
 export function alignmentTarget(rounds: readonly ReviewRoundDto[] = []): ReviewRoundDto | undefined {
   const current = rounds.find(round => round.state !== 'failed');
-  return current?.state === 'submitted' && current.film ? current : undefined;
+  return current?.state === 'submitted' && reviewSource(current) ? current : undefined;
 }
 
 export function reviewContent(round: ReviewRoundDto): ReviewContent {
@@ -28,14 +40,15 @@ export function invalidReview(content: ReviewContent) {
   for (const [index, note] of content.notes.entries()) {
     const name = '批注 ' + (index + 1);
     if (!note.text.trim() || note.text.length > 2000) return name + ' 请输入 1 至 2000 字。';
-    if ([note.branchId, note.lineId, note.applicationId, note.recipeId].some(id => id !== undefined && (!id.trim() || id.length > 256))) {
-      return name + ' 对象 ID 须为 1 至 256 字。';
+    if ([note.branchId, note.lineId, note.applicationId, note.recipeId, note.nodeId, note.tokenId, note.clipId]
+      .some(id => id !== undefined && (!id.trim() || id.length > 256))) {
+      return name + ' 关联对象无效，请重新选择。';
     }
     if ((note.region && note.frameIndex === undefined) || (note.scope === 'region' && !note.region)) return name + ' 请在暂停画面内框选区域。';
-    if ((note.branchId || note.lineId || note.scope === 'line') && (!note.branchId?.trim() || !note.lineId?.trim())) {
-      return name + ' 请填写来源和歌词行 ID。';
+    if ((note.branchId || note.lineId || note.tokenId || note.scope === 'line') && (!note.branchId?.trim() || !note.lineId?.trim())) {
+      return name + ' 请重新选择歌词行。';
     }
-    if ((note.recipeId || note.scope === 'application') && !note.applicationId?.trim()) return name + ' 请填写应用 ID。';
+    if ((note.recipeId || note.scope === 'application') && !note.applicationId?.trim()) return name + ' 请重新选择效果应用。';
   }
 }
 
@@ -56,7 +69,7 @@ export class ReviewStore {
       clearInterval(poll);
       this.reading?.abort();
       delete this.reading;
-      // 已输入的有效草稿即使离开协作页也要落到工程所有者的私有草稿区。
+      // 离开画面工作区时仍要写入已输入的有效草稿。
       void this.flush();
     };
   }
@@ -110,12 +123,21 @@ export class ReviewStore {
     await this.write(round, { action: 'draft', feedback: draft.feedback, notes: draft.notes }, draft);
   }
 
+  async start(expectedRevision: Revision) {
+    const state = this.state$.get();
+    const head = state.data?.rounds[0];
+    if (head?.preview && head.state === 'pending' && head.projectRevision === expectedRevision) return head;
+    if (!canStartReview(state)) return;
+    return this.write({ roundId: crypto.randomUUID(), reviewRevision: revision('0') }, { action: 'start', expectedRevision });
+  }
+
   async decide(round: ReviewRoundDto, action: Decision, expectedRevision: Revision) {
     const state = this.state$.get();
     const current = action === 'align' ? alignmentTarget(state.data?.rounds) : state.data?.rounds[0];
     const requiredState = action === 'align' ? 'submitted' : action === 'reopen' ? 'approved' : 'pending';
     if (state.writing || state.drafts.has(round.roundId) || !current || current.roundId !== round.roundId ||
-        current.reviewRevision !== round.reviewRevision || !current.film || current.film.artifactId !== round.film?.artifactId ||
+        current.reviewRevision !== round.reviewRevision || !reviewSource(current) ||
+        reviewSource(current)?.artifactId !== reviewSource(round)?.artifactId ||
         current.state !== round.state || current.state !== requiredState) {
       this.state$.set({ ...state, writeError: '审片状态已变化，请确认最新版本后重试。' });
       return;
@@ -123,7 +145,7 @@ export class ReviewStore {
     await this.write(round, action === 'align' || action === 'reopen' ? { action, expectedRevision } : { action });
   }
 
-  private async write(round: ReviewRoundDto,
+  private async write(round: Pick<ReviewRoundDto, 'roundId' | 'reviewRevision' | 'preview' | 'film'>,
     input: Omit<ReviewChangeRequest, 'roundId' | 'expectedReviewRevision' | 'metadata'>, sent?: Draft) {
     this.reading?.abort();
     delete this.reading;
@@ -131,8 +153,10 @@ export class ReviewStore {
     this.state$.update(s => ({ ...s, writing: id, writeError: undefined }));
     try {
       const data = await this.api.change(this.sessionId, { ...input, roundId: id, expectedReviewRevision: round.reviewRevision });
-      const saved = data.rounds.find(r => r.roundId === id);
-      if (data.projectSessionId !== this.sessionId || !saved || saved.film?.artifactId !== round.film?.artifactId) {
+      const saved = input.action === 'start' ? data.rounds[0] : data.rounds.find(r => r.roundId === id);
+      if (data.projectSessionId !== this.sessionId || !saved || (input.action === 'start'
+        ? !saved.preview || saved.state !== 'pending' || saved.projectRevision !== input.expectedRevision
+        : reviewSource(saved)?.artifactId !== reviewSource(round)?.artifactId)) {
         throw new Error('审片回执与操作对象不符。');
       }
       const state = this.state$.get();
@@ -144,6 +168,7 @@ export class ReviewStore {
       }
       this.state$.set({ ...state, data, drafts, writing: undefined, loadError: false });
       if (drafts.size) this.schedule();
+      return saved;
     } catch (error) {
       const reason = error instanceof BackendError ? error.message : '无法确认保存结果，已保留本地输入。';
       this.state$.update(s => ({ ...s, writing: undefined, writeError: reason }));

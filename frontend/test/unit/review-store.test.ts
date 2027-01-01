@@ -22,10 +22,41 @@ beforeEach(async () => {
   vi.useFakeTimers();
   read.mockReset().mockResolvedValue(snapshot());
   change.mockReset();
-  store = new ReviewStore({ read, change, media: vi.fn() }, 'p');
+  store = new ReviewStore({ read, change, media: vi.fn(), frame: vi.fn() }, 'p');
   await store.refresh();
 });
 afterEach(() => { vi.useRealTimers(); });
+
+it('首次批注选中服务端返回的最新轮，重复进入同修订继续编辑且保留已有意见', async () => {
+  const preview = { ...film, sourceSha256: film.sha256 };
+  read.mockResolvedValueOnce({ ...snapshot(), rounds: [] });
+  await store.refresh();
+  const next = snapshot({ roundId: 'new', preview, projectRevision: revision('8') });
+  delete next.rounds[0]!.film;
+  change.mockResolvedValueOnce(next);
+  const active = await store.start(revision('8'));
+  expect(change).toHaveBeenCalledWith('p', {
+    action: 'start', expectedRevision: '8', roundId: expect.any(String), expectedReviewRevision: '0',
+  });
+  expect(active).toBe(next.rounds[0]);
+  store.edit(active!, { feedback: '继续调整', notes: [] });
+  expect(await store.start(revision('8'))).toBe(active);
+  expect(await store.start(revision('9'))).toBeUndefined();
+  expect(change).toHaveBeenCalledOnce();
+  change.mockResolvedValueOnce({ ...next, rounds: [{ ...active!, feedback: '继续调整', reviewRevision: revision('2') }] });
+  await store.flush();
+  await store.start(revision('9'));
+  expect(change).toHaveBeenCalledTimes(2);
+  change.mockResolvedValueOnce({ ...next, rounds: [{ ...active!, state: 'submitted', reviewRevision: revision('3') }] });
+  await store.decide(store.state$.get().data!.rounds[0]!, 'submit', revision('8'));
+  expect(alignmentTarget(store.state$.get().data?.rounds)?.preview).toBe(preview);
+});
+
+it('拒绝将另一修订的主动批注回执当作当前画面', async () => {
+  change.mockResolvedValueOnce(snapshot({ preview: { ...film, sourceSha256: film.sha256 } }));
+  expect(await store.start(revision('8'))).toBeUndefined();
+  expect(store.state$.get().writeError).toBeTruthy();
+});
 
 it('自动保存后继续输入，首份回执仅推进后续草稿的版本，不能清理仍在编辑的内容', async () => {
   let finish!: (value: CollaborationResponse) => void;
@@ -131,6 +162,8 @@ it('不完整的单句、区域和效果目标以及空意见不可作为草稿�
   expect(invalidReview({ feedback: '', notes: [{ ...note, scope: 'region' }] })).toContain('框选');
   expect(invalidReview({ feedback: '', notes: [{ ...note, text: ' ' }] })).toContain('2000');
   expect(invalidReview({ feedback: '', notes: [{ ...note, branchId: 'p', lineId: 'l' }] })).toBeUndefined();
+  expect(invalidReview({ feedback: '', notes: [{ ...note, scope: 'project', tokenId: 't' }] })).toContain('歌词行');
+  expect(invalidReview({ feedback: '', notes: [{ ...note, scope: 'project', clipId: '' }] })).toContain('关联');
 });
 
 function part(blob: Blob, options: Partial<BinaryResult> = {}): BinaryResult {

@@ -1,7 +1,20 @@
 import { expect, it } from 'vitest';
-import { decodedFrame, frameTimeUs, videoBounds, videoPoint, videoRegion } from '../../src/editor/collaboration/review-geometry';
+import { decodedFrame, frameAtTimeUs, frameTimeUs, pointRegion, videoBounds, videoPoint, videoRegion } from '../../src/editor/collaboration/review-geometry';
 
 const film = { fpsNumerator: 30000, fpsDenominator: 1001, frameCount: 300001, width: 1920, height: 1080 };
+it('暂停帧往返精确保留 NTSC 首尾帧与边界前一微秒，点选贴边不会越界', () => {
+  for (const frame of [1, 2, 3, 299999, 300000]) {
+    const us = frameTimeUs(film, frame);
+    expect(frameAtTimeUs(film, us)).toBe(frame);
+    expect(frameAtTimeUs(film, us - 1)).toBe(frame - 1);
+  }
+  expect(frameAtTimeUs(film, Number.MAX_SAFE_INTEGER)).toBe(film.frameCount - 1);
+  expect(frameAtTimeUs(film, -1)).toBe(0);
+  const p = pointRegion({ x: 0, y: 1 });
+  expect(p.x).toBe(0);
+  expect(p.y + p.height).toBe(1);
+  expect(p.width * p.height).toBeGreaterThan(0);
+});
 it('按固定制品时间基精确定位首帧、分数帧率、长视频末帧，不吸附边界外和帧间时间', () => {
   expect(frameTimeUs(film, 0)).toBe(0);
   expect(frameTimeUs(film, 1)).toBe(33366);

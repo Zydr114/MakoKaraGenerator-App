@@ -105,6 +105,28 @@ it('附着才显示批注，制作中禁止操作，暂停接管后可开启当�
   expect(host.querySelector('.annotation-overlay')).toBeNull();
 });
 
+it('送审失败后暂停接管可先查看上一轮并核对版本，明确批注当前画面才开新轮', async () => {
+  const failed: ReviewRoundDto = {
+    roundId: 'second', projectRevision: revision('7'), reviewRevision: revision('0'), state: 'failed',
+    summary: '', createdAtUtc: new Date(0).toISOString(), notes: [], replies: [],
+  };
+  const prior: ReviewRoundDto = { ...round, projectRevision: revision('6'), state: 'submitted', feedback: '调整布局' };
+  read.mockResolvedValue(snapshot(failed, prior));
+  frame.mockResolvedValue({ status: 200, blob: new Blob(['png']), contentType: 'image/png' } as BinaryResult);
+  change.mockResolvedValue(snapshot({ ...round, roundId: 'new' }, prior));
+  await state({ activeRoundId: failed.roundId, paused: true });
+  await render();
+  await click('批注');
+  await click('查看上一轮意见');
+  expect(host.textContent).toContain('调整布局');
+  expect(host.textContent).toContain('确认版本对齐');
+  await click('回到最新一轮');
+  expect(change).not.toHaveBeenCalled();
+  await click('批注当前画面');
+  expect(change).toHaveBeenCalledExactlyOnceWith('p', expect.objectContaining({ action: 'start', expectedRevision: '7' }));
+  expect(host.querySelector('.review-feedback textarea')).toBeTruthy();
+});
+
 it('无音频时按帧定位，拒绝过期预览和黑边，保存选中歌词字及框选坐标并提交', async () => {
   stale = true;
   await state({});

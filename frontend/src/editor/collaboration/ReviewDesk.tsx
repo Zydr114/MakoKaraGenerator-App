@@ -66,7 +66,8 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
   };
   const toggle = () => {
     if (active) setOpen(false);
-    else if (canStart && (!head || (writer?.paused && writer.activeRoundId))) void start();
+    // 失败后制作轮仍在。只查看上一轮意见时不能结束它或占用新一轮。
+    else if (canStart && (!head || (head.state !== 'failed' && writer?.paused && writer.activeRoundId))) void start();
     else show();
   };
   const status = busy ? 'Agent 制作中' : writer?.paused ? '已暂停写入'

@@ -108,13 +108,4 @@ internal sealed partial class MakoTools
         catch (ArgumentException error) { return Invalid(error.Message); }
     }
 
-    [McpServerTool(Name = "mako_audio_models", ReadOnly = true, OpenWorld = false)]
-    [Description("列出宿主的分离模型及本地可用性。导出时可引用已准备好的模型 ID。")]
-    public CallToolResult AudioModels(string bindingId)
-    {
-        if (!grants.Bound(Grant, bindingId)) return Unbound();
-        var store = accessor.HttpContext!.RequestServices.GetService<AudioModelStore>();
-        if (store is null) return Failure(new(BackendErrorCode.TaskUnavailable, "当前部署未配置音频模型库。"));
-        return Output(new { models = store.Read().Models.Select(item => item with { Model = item.Model with { DownloadUrl = null } }) });
-    }
 }

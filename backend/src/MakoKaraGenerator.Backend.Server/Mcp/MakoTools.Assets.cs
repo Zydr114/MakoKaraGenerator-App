@@ -23,21 +23,24 @@ internal sealed partial class MakoTools
 {
     private const int MaxChunkBytes = 384 * 1024;
     private const int MaxUploadBytes = 64 * 1024 * 1024;
+    private static int UploadBudget(string kind) =>
+        kind == "audioModel" ? AudioModelStore.MaxDelegatedModelBytes : MaxUploadBytes;
     private sealed record UploadReceipt(AssetResponse? Asset, string UploadId, int Offset);
 
     [McpServerTool(Name = "mako_asset_import", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("上传指定用途的素材，不接受路径。每块独立 base64 编码，解码后最多 384 KiB，总计 64 MiB。首块省略 uploadId，非末块 final=false；后续保持 kind 和文件名不变，传返回的 uploadId 和字节 offset。每块新 operationId，重试用原值。新上传替换未完成传输。末块返回 assetId、sha256。")]
+    [Description("上传指定用途的素材，不接受路径。每块独立 base64 编码，解码后最多 384 KiB，总计 64 MiB（audioModel 为 128 MiB），受宿主配额限制。首块省略 uploadId，非末块 final=false；后续保持 kind 和文件名不变，传返回的 uploadId 和字节 offset。每块新 operationId，重试用原值。新上传替换未完成传输。末块返回 assetId、sha256。")]
     public Task<CallToolResult> AssetImport(string bindingId, string roundId, string expectedRevision, string operationId,
         string fileName, string base64, CancellationToken cancellationToken, string? uploadId = null, int offset = 0, bool final = true,
-        [Description("lyrics、audio、image、video；mkfx（默认）、templateArchive (.mktpl)、authorResource 还需库权限。")]
+        [Description("lyrics、audio、image、video；mkfx（默认）、templateArchive (.mktpl)、authorResource、audioModel (.onnx) 还需库权限。")]
         string kind = "mkfx")
     {
-        bool library = kind is "mkfx" or "templateArchive" or "authorResource";
+        bool library = kind is "mkfx" or "templateArchive" or "authorResource" or "audioModel";
         if (!library && kind is not ("lyrics" or "audio" or "image" or "video"))
             return Task.FromResult(Invalid("请核对上传用途 kind。"));
         if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 255 || fileName is "." or ".."
             || kind == "mkfx" && !(fileName.Length > 5 && fileName.EndsWith(".mkfx", StringComparison.OrdinalIgnoreCase))
             || kind == "templateArchive" && !(fileName.Length > 6 && fileName.EndsWith(".mktpl", StringComparison.OrdinalIgnoreCase))
+            || kind == "audioModel" && !(fileName.Length > 5 && fileName.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase))
             || fileName.IndexOfAny(['/', '\\', ':']) >= 0 || fileName.Any(char.IsControl))
             return Task.FromResult(Invalid("需要符合素材用途且不含路径的文件名。"));
         if (string.IsNullOrWhiteSpace(base64) || base64.Length > MaxChunkBytes / 3 * 4)
@@ -55,8 +58,8 @@ internal sealed partial class MakoTools
                 if (transfer is null || (uploadId is not null && transfer.Id != uploadId) || transfer.RoundId != roundId
                     || transfer.Revision != expectedRevision || transfer.Kind != kind || transfer.Name != fileName || transfer.Bytes.Length != offset)
                     return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.SessionConflict, "上传身份、轮次、修订、用途、文件名或偏移不匹配。"));
-                if (offset > MaxUploadBytes - chunk.Length)
-                    return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.ResourceTooLarge, "素材不能超过 64 MiB。"));
+                if (offset > UploadBudget(kind) - chunk.Length)
+                    return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.ResourceTooLarge, "超过该类素材的上传上限。"));
                 transfer.Bytes.Write(chunk);
                 grant.PendingUpload = final ? null : transfer;
                 if (!final) return BackendOperationResult<UploadReceipt>.Success(new(null, transfer.Id, offset + chunk.Length));
@@ -87,8 +90,8 @@ internal sealed partial class MakoTools
     private async Task<BackendOperationResult<AssetResponse>> StoreAssetAsync(McpGrant grant, string expectedRevision,
         Func<bool> canWrite, string kind, string name, Stream data, CancellationToken token = default)
     {
-        if (data.Length > MaxUploadBytes)
-            return BackendOperationResult<AssetResponse>.Rejected(new(BackendErrorCode.ResourceTooLarge, "素材不能超过 64 MiB。"));
+        if (data.Length > UploadBudget(kind))
+            return BackendOperationResult<AssetResponse>.Rejected(new(BackendErrorCode.ResourceTooLarge, "超过该类素材的上传上限。"));
         var services = accessor.HttpContext!.RequestServices;
         using var preparation = services.GetRequiredService<UploadPreparationLimits>().TryAcquire(grant.Owner);
         if (preparation is null)
@@ -115,7 +118,7 @@ internal sealed partial class MakoTools
         "image" or "video" => mime.StartsWith(kind + "/", StringComparison.Ordinal),
         "audio" => mime.StartsWith("audio/", StringComparison.Ordinal) || mime.StartsWith("video/", StringComparison.Ordinal),
         "lyrics" => mime.StartsWith("text/", StringComparison.Ordinal) || mime is "application/ttml+xml" or "application/octet-stream",
-        "mkfx" or "templateArchive" or "authorResource" => true,
+        "mkfx" or "templateArchive" or "authorResource" or "audioModel" => true,
         _ => false,
     };
 

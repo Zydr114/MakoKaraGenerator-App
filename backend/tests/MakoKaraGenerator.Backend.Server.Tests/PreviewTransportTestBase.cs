@@ -166,7 +166,7 @@ public abstract class PreviewTransportTestBase
             IBackendExportExecutor? injectedExportExecutor = null, BackendExportCapabilities? exportCapabilities = null,
             bool packageProfile = false, bool imageProfile = false,
             long? maxAssetBytes = null, long? maxAssetQuotaBytes = null, int maxAssets = 4096,
-            BackendRenderBackendConfiguration? renderBackends = null)
+            BackendRenderBackendConfiguration? renderBackends = null, bool audioModels = false)
         {
             Fixture fixture = new();
             BackendHostOptions options = new() { ResourceRoot = Path.Combine(fixture._directory.Path, "resources"), UnreferencedAssetLifetimeSeconds = 1,
@@ -225,6 +225,7 @@ public abstract class PreviewTransportTestBase
                 configure.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
             });
             builder.Services.AddSingleton(fixture.Resources); builder.Services.AddSingleton(fixture.Projects);
+            if (audioModels) builder.Services.AddSingleton(new AudioModelStore(fixture._directory.Path));
             builder.Services.AddSingleton(fixture.Clients); builder.Services.AddSingleton(fixture._security);
             builder.Services.AddSingleton(fixture.Service); builder.Services.AddSingleton(new AcceptedOperationTracker());
             builder.Services.AddSingleton(new UploadPreparationLimits()); builder.Services.AddSingleton(frames); builder.Services.AddSingleton(diagnostics);

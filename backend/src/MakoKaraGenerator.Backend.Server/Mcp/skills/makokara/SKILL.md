@@ -1,6 +1,6 @@
 ---
 name: makokara
-description: 通过同机 MakoKara MCP 读取或编辑当前歌词工程，打轴、设计排版样式、应用 .mkfx 模板、预览并按用户批注逐轮修改。仅在单独编写效果包且不涉及工程时，直接使用 mkfx-v2-authoring。
+description: 通过同机 MakoKara MCP 读取或编辑当前歌词工程，打轴、设计排版样式、编写 .mkfx 效果与应用模板、预览并按用户批注逐轮修改。仅在单独编写效果包且不涉及工程时，直接使用 mkfx-v2-authoring。
 ---
 
 # MakoKara 工程协作
@@ -21,4 +21,4 @@ description: 通过同机 MakoKara MCP 读取或编辑当前歌词工程，打�
 - [歌词与打轴](references/timing.md) · `timing`，读取已有时间、调整指定唱句
 - [预览与检查](references/preview.md) · `preview`，同帧对比和透明输出
 - [协作审片](references/review.md) · `review`，主动批注、版本对齐、按意见改下一轮
-- [编写与应用特效](references/mkfx.md) · `mkfx`，开发包、创建模板和更新已用实例
+- [编写与应用特效](references/mkfx.md) · `mkfx`，纯 MCP 或独立 CLI 写包、创建模板和更新已用实例

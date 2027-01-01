@@ -148,6 +148,8 @@
   }
   .timeline-toolbar { height: 36px; }
   .timeline-canvas { margin: 0; }
+  .timeline-current-hint { font-size: var(--fs-xs); }
+  .timeline-reference-body { --fs-xxs: var(--fs-xs); }
   .transport .play { width: 28px; height: 28px; border-radius: 50%; }
   .transport .play:not([data-disabled]) {
     background-color: transparent;

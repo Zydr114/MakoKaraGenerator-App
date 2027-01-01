@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect } from 'vitest';
 import type { McpCreateGrantResponse } from '../../src/protocol';
 
@@ -24,13 +25,30 @@ export function agent({ endpoint, token }: McpCreateGrantResponse, timeoutMs = 1
     expect(message.id).toBe(requestId);
     return message.result;
   }
+  async function call(name: string, args: object) {
+    const result = await rpc('tools/call', { name, arguments: args });
+    if (result.isError) {
+      const { code, failureCode, field } = result.structuredContent ?? {};
+      throw new Error([name, code ?? 'failed', failureCode, field].filter(Boolean).join(' '));
+    }
+    return result;
+  }
   return {
     initialize: () => rpc('initialize', {
       protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'integration', version: '1' },
     }),
     async invoke(name: string, args: object = {}) {
-      const result = await rpc('tools/call', { name, arguments: args });
-      if (result.isError) throw new Error(name + ' failed: ' + result.structuredContent?.code);
+      return (await call(name, args)).structuredContent;
+    },
+    async frame(name: 'mako_frame' | 'mako_template_preview', args: object) {
+      const result = await call(name, args);
+      const block = result.content.find((part: { type: string }) => part.type === 'image');
+      expect(block?.mimeType).toBe('image/png');
+      const png = Buffer.from(block.data, 'base64');
+      expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect(createHash('sha256').update(png).digest('hex')).toBe(result.structuredContent.sha256);
+      expect(png.readUInt32BE(16)).toBe(result.structuredContent.width);
+      expect(png.readUInt32BE(20)).toBe(result.structuredContent.height);
       return result.structuredContent;
     },
   };

@@ -30,6 +30,19 @@ dotnet publish src/MkfxCli/MkfxCli.csproj -c Release -r linux-x64 --self-contain
 
 编译和渲染直接引用 [backend](../backend/) 的 Application、Runtime.Hosting、Scripting.Abstractions 和 Scripting.Compiler。API 查询使用同一份 [SDK 作者参考](../docs/style-reference/README.md)、签名索引与程序集，测试嵌入主仓库公开面快照。无需获取 Git 子模块。
 
+## 独立验证和发行制品
+
+[MKFX DevKit 工作流](../.github/workflows/mkfx.yml) 在涉及工具、后端、快照或文档的 PR 中分别验证 Linux x64、Windows x64。它会在临时目录只复制单个可执行文件，清空 PATH 后检查内嵌参考集、字体和 SDK 查询，严格编译、打包五种骨架并重读控制器包。若 Vulkan 可用还会生成两套调试拼图。
+
+从仓库根目录可复现 Linux 单文件检查和 Python 测试。使用 Python 3.10 以上版本。Windows 需将 `MKFX_TEST_EXE` 指向已发布的 `mkfx.exe` 以运行安装夹具。测试使用临时目录和模拟下载，不会修改现有 CLI。
+
+```bash
+python3 devkit/scripts/check-published-cli.py .local/devkit/release/linux-x64/mkfx .local/devkit/compatibility-linux-x64.json
+python3 -m unittest discover -s devkit/tests -p "test_*.py" -v
+```
+
+手动运行工作流可下载 `mkfx-distribution` 制品，其中含两个平台的 CLI 压缩包、`mkfx-skills.zip`、`compatibility.json` 与 `SHA256SUMS.txt`。工作流只有读取仓库内容的权限，不创建标签或 GitHub Release。发布时应为 CLI 单独指定 `mkfx-vX.Y.Z` 标签并关闭 Latest 标记。
+
 ## 给 Agent 安装 Skill
 
 [mkfx-v2-authoring](skills/mkfx-v2-authoring/SKILL.md) 负责实现、编译、渲染和打包。[mkfx-pv-direction](skills/mkfx-pv-direction/SKILL.md) 负责整曲编排、字形设计与原片对照。两份 Skill 可单独安装。可选 Python 工具的依赖见 [PV 参考](skills/mkfx-pv-direction/references/tools.md)。

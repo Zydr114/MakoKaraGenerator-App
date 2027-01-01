@@ -1,0 +1,131 @@
+name: MKFX DevKit
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mkfx.yml
+      - devkit/**
+      - backend/global.json
+      - backend/Directory.*
+      - backend/src/**
+      - backend/tests/MakoKaraGenerator.Scripting.Tests/Snapshots/**
+      - docs/style-reference/**
+      - LICENSE
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+            exe: mkfx
+            archive: mkfx-linux-x64.tar.gz
+          - os: windows-latest
+            rid: win-x64
+            exe: mkfx.exe
+            archive: mkfx-win-x64.zip
+    defaults:
+      run:
+        working-directory: devkit
+    env:
+      PYTHONUTF8: "1"
+      MKFX_TEST_EXE: ${{ github.workspace }}/.local/devkit/release/${{ matrix.rid }}/${{ matrix.exe }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: backend/global.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Linux render and PV test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libfontconfig1 librsvg2-bin ffmpeg
+          python -m pip install fonttools skia-pathops numpy pillow
+      - name: Check SDK and assemble offline Skills
+        shell: bash
+        run: |
+          cmp global.json ../backend/global.json
+          python scripts/sync-sdk-docs.py
+          python scripts/sync-sdk-docs.py --check
+      - name: Test CLI against shared backend
+        run: >-
+          dotnet test tests/MkfxCli.Tests/MkfxCli.Tests.csproj -c Release
+          --artifacts-path ../.local/devkit --blame-hang-timeout 90s --blame-hang-dump-type none
+      - name: Build self-contained single-file CLI
+        run: >-
+          dotnet publish src/MkfxCli/MkfxCli.csproj -c Release -r ${{ matrix.rid }}
+          --self-contained true --artifacts-path ../.local/devkit
+          -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none
+          -o ../.local/devkit/release/${{ matrix.rid }}
+      - name: Check isolated executable and five package templates
+        run: >-
+          python scripts/check-published-cli.py ../.local/devkit/release/${{ matrix.rid }}/${{ matrix.exe }}
+          ../.local/devkit/compatibility-${{ matrix.rid }}.json
+      - name: Test installers and Skills
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Archive CLI and Skills on Linux
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux'
+        run: |
+          cd ../.local/devkit
+          mkdir stage
+          cp release/linux-x64/mkfx ../../LICENSE release/linux-x64/third-party/ResourceHanRounded-OFL.txt stage/
+          tar -czf mkfx-linux-x64.tar.gz -C stage mkfx LICENSE ResourceHanRounded-OFL.txt
+          python -m zipfile -c mkfx-skills.zip skills/* ../../LICENSE
+      - name: Archive CLI on Windows
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
+        run: |
+          Set-Location ../.local/devkit
+          New-Item -ItemType Directory -Path stage
+          Copy-Item release/win-x64/mkfx.exe, ../../LICENSE, release/win-x64/third-party/ResourceHanRounded-OFL.txt stage/
+          Compress-Archive -Path stage/* -DestinationPath mkfx-win-x64.zip
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: mkfx-${{ matrix.rid }}
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            .local/devkit/${{ matrix.archive }}
+            .local/devkit/compatibility-${{ matrix.rid }}.json
+            .local/devkit/mkfx-skills.zip
+
+  distribution:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mkfx-*
+          path: .local/devkit/distribution
+          merge-multiple: true
+      - name: Verify compatibility and record checksums
+        working-directory: .local/devkit/distribution
+        run: |
+          cmp compatibility-linux-x64.json compatibility-win-x64.json
+          mv compatibility-linux-x64.json compatibility.json
+          sha256sum mkfx-linux-x64.tar.gz mkfx-win-x64.zip mkfx-skills.zip compatibility.json > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mkfx-distribution
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            .local/devkit/distribution/mkfx-linux-x64.tar.gz
+            .local/devkit/distribution/mkfx-win-x64.zip
+            .local/devkit/distribution/mkfx-skills.zip
+            .local/devkit/distribution/compatibility.json
+            .local/devkit/distribution/SHA256SUMS.txt

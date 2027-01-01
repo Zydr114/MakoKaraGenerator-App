@@ -37,7 +37,7 @@ class Install(unittest.TestCase):
                 $ErrorActionPreference = 'Stop'
                 function Invoke-WebRequest($Uri, $OutFile, [switch]$UseBasicParsing) {
                     Write-Output $Uri
-                    Copy-Item (Split-Path $Uri -Leaf) $OutFile
+                    Copy-Item ([System.Uri]$Uri).Segments[-1] $OutFile
                 }
                 & $env:INSTALLER -Version $env:MKFX_VERSION -InstallDir $env:MKFX_INSTALL_DIR -NoPath
             """]

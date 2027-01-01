@@ -36,10 +36,10 @@ async function expectHeight(target) {
 async function key(key, windowsVirtualKeyCode) {
   for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode });
 }
-async function settings(skin, picture) {
+async function settings(skin, legacy) {
   await ui.click(page, 'button', '应用设置', { scope: '.app-bar' });
   if (skin) await ui.click(page, '.skin-choice:has(.skin-sample[data-preview="' + skin + '"])', null, { scope: '.app-settings' });
-  if (picture !== undefined) await ui.setChecked(page, 'switch', '启用实验性画面页面', picture, { scope: '.app-settings' });
+  if (legacy !== undefined) await ui.setChecked(page, 'switch', '启用旧版界面', legacy, { scope: '.app-settings' });
   await key('Escape', 27);
   await wait("!document.querySelector('.app-settings')", '关闭设置');
 }
@@ -89,7 +89,7 @@ try {
   await shell.newProject(page, { name: '时间轴验收 ' + Date.now(), audio, lyrics });
   await shell.enterTiming(page);
   await wait(title + " === '主歌词'", '初始主歌词');
-  const original = await page.eval("({skin:document.documentElement.dataset.skin, picture:!!document.querySelector('[data-page=picture]')})");
+  const original = await page.eval("({skin:document.documentElement.dataset.skin, legacy:!!document.querySelector('[data-page=appearance]')})");
   await settings('md3', true);
   await go('orchestration');
   for (const [i, name] of ['海岸电台','晚风现场','灯塔广播'].entries()) {
@@ -221,7 +221,7 @@ try {
   assert.equal(await page.eval(revision), before);
   assert.deepEqual(errors, []);
   await size(1440, 900);
-  await settings(original.skin, original.picture);
+  await settings(original.skin, original.legacy);
   await shell.closeProject(page);
   console.log('多来源、重叠角标、只选中、切轨和同屏分行通过，工程修订保持不变');
 } catch (error) {

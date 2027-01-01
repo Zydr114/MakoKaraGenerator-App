@@ -472,6 +472,7 @@ let page;
 const errors = [];
 let candidate;
 let copied = false;
+let restoreLegacy;
 try {
   browser.cdp.on((message) => {
     if (message.method === 'Network.requestWillBeSent' && message.sessionId === page?.sessionId) {
@@ -492,6 +493,7 @@ try {
   // 数歌词窗口的读取次数（W4 设计 §2.5）：资源计时的缓冲区默认只有 250 条。
   await page.eval(`performance.setResourceTimingBufferSize(100000)`);
   await shell.requireProjectHome(page);
+  restoreLegacy = await shell.useLegacyPages(page);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
 
   // 1. 新建工程
@@ -900,6 +902,7 @@ try {
   for (const message of errors) console.error(`  页面异常：${message}`);
   if (copied) console.error(`  个人库里可能留下了名称带 ${stamp} 的冒烟模板（${copyName}、${renamed}、${waveName}、${inputName}），请在样式库里删除。`);
 } finally {
+  await restoreLegacy?.().catch(error => console.warn('恢复旧版设置失败', error));
   if (page) await page.send('Emulation.clearDeviceMetricsOverride').catch(() => undefined);
   await browser.close();
   rmSync(assets, { recursive: true, force: true });

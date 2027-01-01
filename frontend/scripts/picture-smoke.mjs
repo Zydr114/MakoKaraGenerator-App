@@ -23,15 +23,6 @@ const current = () => page.eval(revision);
 const changed = (before, label) => wait(label, revision + ' === ' + (before + 1));
 const size = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
 
-async function setPictureEnabled(enabled) {
-  await ui.click(page, 'button', '应用设置', { scope: '.app-bar' });
-  await ui.setChecked(page, 'switch', '启用实验性画面页面', enabled, { scope: '.app-settings' });
-  for (const type of ['keyDown', 'keyUp']) {
-    await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  }
-  await wait('应用设置关闭', "!document.querySelector('.app-settings')");
-}
-
 async function dragLine() {
   const { x, y } = await page.eval(`(() => {
     const r = document.querySelector('.picture .canvas-overlay .overlay-line').getBoundingClientRect();
@@ -63,16 +54,13 @@ try {
   await shell.newProject(page, { name, audio, lyrics });
   await shell.enterTiming(page);
   await wait('导入歌词', "document.querySelectorAll('.line-list [role=row]').length === 4");
-  const originallyEnabled = await ui.exists(page, 'button', '画面（实验性）');
-  if (originallyEnabled) await setPictureEnabled(false);
-  const entries = '.app-bar [data-page="picture"], .lt-links [aria-label^="在画面页"]';
-  assert.equal(await page.eval(`document.querySelectorAll('${entries}').length`), 0);
-  await setPictureEnabled(true);
-  await wait('顶栏和歌词页入口同时显示', `document.querySelectorAll('${entries}').length === 2`);
-  for (const label of ['画面（实验性）', '编排', '外观']) assert(await ui.exists(page, 'button', label, { scope: '.app-bar' }));
-  const experimentalTag = '.app-bar [data-page="picture"] .tag';
-  assert(await ui.exists(page, experimentalTag, '实验性'));
-  await shell.goto(page, 'picture');
+  const originallyEnabled = await ui.exists(page, 'button', '外观', { scope: '.app-bar' });
+  if (originallyEnabled) await shell.setLegacyInterface(page, false);
+  const legacyEntries = '.app-bar [data-page=appearance], .app-bar [data-page=orchestration], .lt-links [aria-label*="外观页"], .lt-links [aria-label*="编排页"]';
+  assert.equal(await page.eval(`document.querySelectorAll('${legacyEntries}').length`), 0);
+  assert(await ui.exists(page, 'button', '画面', { scope: '.app-bar' }));
+  assert.equal(await page.eval("!!document.querySelector('.app-bar [data-page=picture] .tag')"), false);
+  await ui.click(page, '.lt-links [aria-label^="在画面页"]', null);
   await ui.click(page, '.picture .atree .line-row', null);
   await ui.click(page, 'button', '定位本句');
   await wait('只选中第一句，可拖动', "!!document.querySelector('.canvas-overlay .overlay-line')");
@@ -100,23 +88,26 @@ try {
   const dragged = await y();
   console.log('已拖动本句，Y 偏移为 ' + dragged + '%');
 
-  await ui.click(page, 'button', '效果参数', inspector);
-  await ui.click(page, 'button', '选择效果模板', inspector);
-  assert.equal(await y(), dragged);
-  const cards = '.picture-template-quick .template-card';
-  await wait('三个常用模板', `document.querySelectorAll('${cards}').length === 3`);
-  for (const n of [2, 3, 1]) {
-    const card = cards + ':nth-child(' + n + ')';
+  await ui.click(page, '.picture-inspector .template-grp .template-pick', null);
+  const cards = '.template-picker [data-library=builtin] .template-card:not(.blocked)';
+  await wait('独立模板面板显示内置模板', `document.querySelectorAll('${cards}').length >= 3`);
+  const ids = await page.eval(`[...document.querySelectorAll('${cards}')].map(card => card.dataset.templateId)`);
+  const classic = 'builtin:line-classic';
+  assert(ids.includes(classic));
+  for (const id of [...ids.filter(id => id !== classic).slice(0, 2), classic]) {
+    const card = cards + '[data-template-id="' + id + '"]';
     await ui.click(page, card, null);
     await wait('选中候选', `document.querySelector('${card}')?.getAttribute('aria-pressed') === 'true'`);
-    assert.equal(await page.eval("document.querySelectorAll('[role=dialog]').length"), 0);
+    assert.equal(await page.eval("document.querySelectorAll('.template-picker [role=dialog]').length"), 1);
   }
-  await wait('模板静帧', "!!document.querySelector('.picture .preview-panel img')");
+  await wait('独立面板显示试看帧', "!!document.querySelector('.template-picker .picker-trial img')");
+  await ui.click(page, 'button', '在画面中试看');
+  await wait('回到画面保留候选和位置', `!document.querySelector('.template-picker') &&
+    !!document.querySelector('.picture-template-candidate') && !!document.querySelector('.picture-layout input') &&
+    !!document.querySelector('.picture .preview-panel img')`);
+  assert.equal(await y(), dragged);
   assert.equal(await current(), initial + 1);
   assert.equal(await page.eval("document.querySelectorAll('.picture .canvas-overlay').length"), 0);
-  await ui.click(page, '.picture-template-toggle', null);
-  await wait('收起模板保留候选操作和位置', `!document.querySelector('.picture-template-quick') &&
-    !!document.querySelector('.picture-template-actions') && !!document.querySelector('.picture-layout input')`);
   assert.equal(await page.eval("!!document.querySelector('.picture .preview-panel img')"), true);
   assert(await ui.exists(page, 'button', '应用到 1 行'));
   await ui.fill(page, 'Y 偏移', '-4', { enter: true, scope: '.picture-layout' });
@@ -128,7 +119,7 @@ try {
   assert.equal(await page.eval(selected), '把晚风装进口袋');
   await ui.click(page, 'button', '应用到 1 行');
   await changed(initial + 2, '应用模板');
-  await wait('同一句显示已应用模板', "document.querySelector('.picture-template-toggle')?.innerText.includes('经典整行')");
+  await wait('同一句显示已应用模板', "document.querySelector('.picture-inspector .template-grp.assigned .application-name')?.innerText.includes('经典整行')");
   assert.equal(await y(), '-4');
   await ui.click(page, 'button', '只播第 1 句');
   await wait('播放中隐藏命中框', "!document.querySelector('.canvas-overlay') && document.querySelector('.preview-title')?.innerText.includes('暂停第 1 句')");
@@ -136,6 +127,7 @@ try {
   if (values.screenshot) await writeFile(values.screenshot, await page.screenshot());
   console.log('已连续切换三套模板、调整位置、应用和回放');
 
+  await shell.setLegacyInterface(page, true);
   for (const pageId of ['orchestration', 'appearance', 'picture']) {
     await shell.goto(page, pageId);
     await wait('切换到 ' + pageId, `!!document.querySelector('.${pageId} .timeline-stage-base')`);
@@ -151,7 +143,22 @@ try {
     await wait('撤销后显示原偏移', "document.querySelectorAll('.picture-layout input')[1]?.value === " + JSON.stringify(expected));
     assert.equal(await page.eval(selected), '把晚风装进口袋');
   }
-  await wait('本层已无分配', "document.querySelector('.picture-template-toggle')?.innerText.includes('选择模板')");
+  await wait('本层已无分配', "!!document.querySelector('.picture-inspector .template-grp:not(.assigned) .template-pick')");
+  const beforePicker = await current();
+  for (const apply of [false, true]) {
+    await ui.click(page, '.picture-inspector .template-grp .template-pick', null);
+    await ui.click(page, cards + '[data-template-id="' + classic + '"]', null);
+    await wait('面板候选就绪', "!!document.querySelector('.template-picker .picker-trial img')");
+    await ui.clickInDialog(page, apply ? '应用到 1 行' : '取消');
+    await wait('选择器关闭，不留画布候选', "!document.querySelector('.template-picker, .picture-template-candidate')");
+    assert.equal(await page.eval(selected), '把晚风装进口袋');
+    if (!apply) assert.equal(await current(), beforePicker);
+  }
+  await changed(beforePicker, '面板直接应用只写一次');
+  await ui.click(page, 'button', '撤销', { scope: '.app-bar' });
+  await changed(beforePicker + 1, '撤销面板直接应用');
+  await wait('撤销后恢复选择入口', "!!document.querySelector('.picture-inspector .template-grp:not(.assigned) .template-pick')");
+  console.log('独立面板取消、直接应用及撤销通过');
   // 从零片段开始，验证树、时间轴、检查器共享同一组成员，菜单不会偷换目标。
   const lyric = '.picture .atree .line-row';
   const segment = '.picture .atree .clip-row';
@@ -192,17 +199,31 @@ try {
   for (const [width, height] of [[1280, 720], [1200, 720], [1024, 640]]) {
     await size(width, height);
     await wait('短窗画布可见', "document.querySelector('.preview-frame')?.getBoundingClientRect().height > 150");
-    assert(await ui.exists(page, experimentalTag, '实验性'));
+    assert(await ui.exists(page, 'button', '画面', { scope: '.app-bar' }));
     assert(await page.eval(`document.querySelector('.app-bar').scrollWidth <= innerWidth &&
       document.querySelector('.picture-inspector').getBoundingClientRect().bottom <= innerHeight &&
       document.querySelector('.picture-scroll').scrollWidth <= document.querySelector('.picture-scroll').clientWidth &&
       document.querySelector('.picture-scroll').clientHeight >= 100 &&
       document.querySelector('.status-bar').getBoundingClientRect().bottom <= innerHeight`));
   }
-  await setPictureEnabled(false);
-  await wait('关闭实验后返回外观页', "!!document.querySelector('.appearance .timeline-stage-base')");
-  assert.equal(await page.eval(`document.querySelectorAll('${entries}').length`), 0);
-  if (originallyEnabled) await setPictureEnabled(true);
+  for (const pageId of ['appearance', 'orchestration']) {
+    if (pageId === 'orchestration') await shell.setLegacyInterface(page, true);
+    await shell.goto(page, pageId);
+    await wait('打开旧版 ' + pageId, `!!document.querySelector('.${pageId} .timeline-stage-base')`);
+    await shell.setLegacyInterface(page, false);
+    await wait('关闭旧版后回到画面', "!!document.querySelector('.picture .timeline-stage-base')");
+    assert.equal(await page.eval(`document.querySelectorAll('${legacyEntries}').length`), 0);
+  }
+  await size(1440, 900);
+  await shell.goto(page, 'lyrics');
+  await shell.enterTiming(page);
+  await ui.click(page, '.line-list .ll-text', '让星光落在肩头', { partial: true, right: true });
+  await ui.wait(page, 'menuitem', '添加前奏提示…');
+  assert.equal(await page.eval("!!document.querySelector('[data-key=goOrchestration], [data-key=goAppearance]')"), false);
+  await ui.click(page, 'menuitem', '添加前奏提示…');
+  await wait('从歌词直达画面添加前奏', "!!document.querySelector('.picture') && document.querySelector('[role=dialog]')?.innerText.includes('让星光落在肩头')");
+  await ui.clickInDialog(page, '取消');
+  if (originallyEnabled) await shell.setLegacyInterface(page, true);
   assert.deepEqual(errors, []);
   console.log('旧页面、导出返回、单预览、独立撤销和短窗口检查通过');
   assert.equal(await page.eval("document.querySelector('.app-bar .project-name')?.textContent"), name);

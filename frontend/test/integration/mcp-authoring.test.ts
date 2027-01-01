@@ -14,7 +14,7 @@ import {
 } from '../../src/protocol';
 import { startTestBackend } from '../support/backend';
 import { makeWav } from '../support/fixtures';
-import { agent } from '../support/mcp-agent';
+import { agent, testMcpPort } from '../support/mcp-agent';
 
 const cliPath = process.env.MAKO_MKFX_CLI;
 const packageId = 'demo.local-mcp';
@@ -74,24 +74,23 @@ async function compilePackage(remote: ReturnType<typeof agent>, round: Round, ve
 }
 
 async function publish(gui: MakoClient, id: string, remote: ReturnType<typeof agent>, round: Round, summary: string) {
-  await remote.invoke('mako_round_publish', {
+  const published = await remote.invoke('mako_round_publish', {
     ...round, operationId: 'publish-' + round.roundId, renderBackend: 'gpu', summary,
   });
-  const ready = await vi.waitUntil(async () => {
-    const entry = (await gui.collaboration.read(id)).rounds.find(r => r.roundId === round.roundId);
-    if (entry?.state === 'failed') throw new Error(entry.error);
-    return entry?.state === 'pending' && entry;
-  }, { timeout: 120_000, interval: 500 });
+  expect(published.state).toBe('pending');
+  const ready = (await gui.collaboration.read(id)).rounds[0]!;
+  expect(ready.preview?.artifactId).toBe(published.preview.artifactId);
+  expect(ready.film).toBeUndefined();
   expect(ready.projectRevision).toBe(round.expectedRevision);
-  expect(ready.film).toMatchObject({ frameCount: 48, fpsNumerator: 24, fpsDenominator: 1, hasAudio: true });
+  expect(ready.preview).toMatchObject({ frameCount: 48, fpsNumerator: 24, fpsDenominator: 1, hasAudio: true });
   return ready;
 }
 
-async function filmFrame(remote: ReturnType<typeof agent>, bindingId: string, review: ReviewRoundDto) {
-  const { artifactId, sha256, width, height } = review.film!;
+async function reviewFrame(remote: ReturnType<typeof agent>, bindingId: string, review: ReviewRoundDto) {
+  const { artifactId, sourceSha256, width, height } = review.preview!;
   const frame = await remote.frame('mako_review_frame', { bindingId, roundId: review.roundId, artifactId, frameIndex: 12 });
   expect(frame).toMatchObject({
-    artifactId, sha256, frameIndex: 12, timeUs: sample.timeUs, projectRevision: review.projectRevision,
+    artifactId, sourceSha256, frameIndex: 12, timeUs: sample.timeUs, projectRevision: review.projectRevision,
     pngWidth: width, pngHeight: height,
   });
   return frame.pngSha256;
@@ -116,7 +115,7 @@ async function createTimedProject(client: MakoClient) {
   return { id, revision: timing.projectRevision };
 }
 
-it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，重打包更新后对比两轮固定成片', async ctx => {
+it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，重打包更新后对比两轮快照', async ctx => {
   const backend = await startTestBackend('mcp-authoring');
   let client: MakoClient | undefined;
   try {
@@ -129,7 +128,7 @@ it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，�
     if (!bytes) return ctx.skip('未安装 mkfx。可用 MAKO_MKFX_CLI 指定发布产物');
 
     const { id, revision } = await createTimedProject(client);
-    const grant = await client.mcp.createGrant(id, true, { local: true, allowLibrary: true });
+    const grant = await client.mcp.createGrant(id, true, { local: true, allowLibrary: true, port: await testMcpPort() });
     expect(grant.token).toBe('');
     const remote = agent(grant, 90_000);
     await remote.initialize();
@@ -226,11 +225,11 @@ it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，�
     expect(result.page).toBeDefined();
 
     const firstRound = { ...round, expectedRevision: updated.projectRevision };
-    const firstFilm = await publish(client, id, remote, firstRound, '使用本轮制作的效果包，关闭辉光。');
-    const firstPng = await filmFrame(remote, bindingId, firstFilm);
+    const firstReview = await publish(client, id, remote, firstRound, '使用本轮制作的效果包，关闭辉光。');
+    const firstPng = await reviewFrame(remote, bindingId, firstReview);
     const feedback = '保留现有参数，唱到每个字时比现在多上移 26 像素。';
     const draft = await client.collaboration.change(id, {
-      roundId, action: 'draft', expectedReviewRevision: firstFilm.reviewRevision, notes: [], feedback,
+      roundId, action: 'draft', expectedReviewRevision: firstReview.reviewRevision, notes: [], feedback,
     });
     await client.collaboration.change(id, {
       roundId, action: 'submit', expectedReviewRevision: draft.rounds[0]!.reviewRevision,
@@ -266,14 +265,14 @@ it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，�
     expect(await fixedRecipe(changed.projectRevision)).toMatchObject({
       revision: revised.packageRevision, parametersJson: initialRecipe.parametersJson,
     });
-    const secondFilm = await publish(client, id, remote,
+    const secondReview = await publish(client, id, remote,
       { ...secondRound, expectedRevision: changed.projectRevision }, '调整效果包内的上移动画，模板参数保持不变。');
-    expect(secondFilm.parentRoundId).toBe(roundId);
-    expect(secondFilm.film!.artifactId).not.toBe(firstFilm.film!.artifactId);
-    expect(await filmFrame(remote, bindingId, secondFilm)).not.toBe(firstPng);
-    expect(await filmFrame(remote, bindingId, firstFilm)).toBe(firstPng);
+    expect(secondReview.parentRoundId).toBe(roundId);
+    expect(secondReview.preview!.artifactId).not.toBe(firstReview.preview!.artifactId);
+    expect(await reviewFrame(remote, bindingId, secondReview)).not.toBe(firstPng);
+    expect(await reviewFrame(remote, bindingId, firstReview)).toBe(firstPng);
     const final = await client.collaboration.change(id, {
-      action: 'approve', roundId: second.roundId, expectedReviewRevision: secondFilm.reviewRevision,
+      action: 'approve', roundId: second.roundId, expectedReviewRevision: secondReview.reviewRevision,
     });
     expect(final.rounds.map(r => r.state)).toEqual(['approved', 'submitted']);
     await remote.invoke('mako_detach', { bindingId });

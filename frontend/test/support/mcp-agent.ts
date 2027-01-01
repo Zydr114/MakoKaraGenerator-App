@@ -1,6 +1,18 @@
+import { createServer } from 'node:net';
+import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { expect } from 'vitest';
 import type { McpCreateGrantResponse } from '../../src/protocol';
+
+// 用临时回环端口隔离测试实例，避免撞上正在工作的用户实例。
+export async function testMcpPort() {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const info = server.address();
+  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  if (!info || typeof info === 'string') throw new Error('未取得本机端口');
+  return info.port;
+}
 
 // 无状态 Streamable HTTP 兼容握手。密钥只出现在请求头中，不进入测试断言或日志。
 export function agent({ endpoint, token }: McpCreateGrantResponse, timeoutMs = 15_000) {
@@ -49,7 +61,7 @@ export function agent({ endpoint, token }: McpCreateGrantResponse, timeoutMs = 1
       const pngSha256 = createHash('sha256').update(png).digest('hex');
       const pngWidth = png.readUInt32BE(16);
       const pngHeight = png.readUInt32BE(20);
-      // 审片的 sha256 属于固定视频。独立计算解码后 PNG 的指纹，避免拿容器差异当成画面变化。
+      // 批注帧的 sourceSha256 属于工程输入。独立计算实际 PNG 指纹以对比画面。
       if (name !== 'mako_review_frame') {
         expect(result.structuredContent).toMatchObject({ sha256: pngSha256, width: pngWidth, height: pngHeight });
       }

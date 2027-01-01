@@ -9,7 +9,14 @@ namespace MakoKaraGenerator.Backend.Server;
 
 internal sealed partial class McpGrant
 {
-    public ConcurrentDictionary<string, byte> ValidationJobs { get; } = new(StringComparer.Ordinal);
+    // The underlying client is shared with the GUI. A GUI job or another grant's job must
+    // never be readable, cancellable or usable as a command input through this binding.
+    private readonly ConcurrentDictionary<string, string> _jobs = new(StringComparer.Ordinal);
+    // Only the grant writer touches this set. A rejected preflight is not a receipt.
+    internal HashSet<string> StartedJobRequests { get; } = new(StringComparer.Ordinal);
+    internal void TrackJob(string jobId, string kind) => _jobs.TryAdd(jobId, kind);
+    internal string? JobKind(string? jobId) => jobId is null ? null : _jobs.GetValueOrDefault(jobId);
+    internal bool OwnsJob(string? jobId, string kind) => JobKind(jobId) == kind;
 }
 
 internal sealed partial class MakoTools
@@ -36,18 +43,8 @@ internal sealed partial class MakoTools
     [Description("在当前制作轮对工程执行普通与透明输出验证，返回 jobId，随后调用 mako_validation_read。renderBackend 可指定 gpu 或 cpu。")]
     public Task<CallToolResult> Validate(string bindingId, string roundId, string operationId, string expectedRevision,
         CancellationToken cancellationToken, int framesPerOutput = 3, string? renderBackend = null) =>
-        Write(bindingId, operationId, "validate", roundId, async (grant, metadata, retry, canWrite) =>
-        {
-            if (grant.Round is not { } round || round.RoundId != roundId || !canWrite())
-                return Failure(new(BackendErrorCode.SessionConflict, "请核对当前制作轮。"));
-            if (!retry && expectedRevision != round.HeadRevision)
-                return Failure(new(BackendErrorCode.RevisionConflict, "请核对当前修订。"));
-            var job = await projects.StartValidationAsync(grant.Owner, grant.Project,
-                new(expectedRevision, framesPerOutput, metadata, renderBackend)).ConfigureAwait(false);
-            if (job.Error is { } error) return Failure(error);
-            grant.ValidationJobs.TryAdd(job.Response!.JobId, 0);
-            return Output(job.Response);
-        }, cancellationToken);
+        JobStart(bindingId, expectedRevision, operationId, "validation", cancellationToken,
+            roundId, framesPerOutput, renderBackend);
 
     [McpServerTool(Name = "mako_validation_read", ReadOnly = true, OpenWorld = false)]
     [Description("查询本连接创建的验证任务，返回验证结果、进度和诊断。可按 nextCursor 读取后续诊断。")]
@@ -55,7 +52,7 @@ internal sealed partial class MakoTools
     {
         var grant = Grant;
         if (!grants.Bound(grant, bindingId)) return Unbound();
-        if (string.IsNullOrEmpty(jobId) || !grant.ValidationJobs.ContainsKey(jobId))
+        if (!grant.OwnsJob(jobId, "validation"))
             return Failure(new(BackendErrorCode.JobNotFound, "当前绑定没有此验证任务。"));
         var result = projects.ReadJob(grant.Owner, jobId);
         if (result.Error is { } error) return Failure(error);

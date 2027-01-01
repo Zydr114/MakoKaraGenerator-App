@@ -1,10 +1,8 @@
-using System.Globalization;
 using System.Text.Json.Serialization;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Rendering;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Projects;
-using MakoKaraGenerator.Core.Time;
 using MakoKaraGenerator.Rendering;
 
 namespace MakoKaraGenerator.Backend.Hosting;
@@ -42,14 +40,19 @@ public sealed partial class ProjectSessionRegistry
         catch (Exception error) when (error is SnapshotContractException or EffectPackageException or ArgumentException) { return null; }
     }
 
-    /// <summary>按同一修订依次运行正式验证和导出。在存储固定副本前不会发布成片。</summary>
-    public async Task<BackendOperationResult<McpReviewArtifact>> RenderMcpReviewAsync(
+    /// <summary>在送审修订仍然有效时原子发布完整工程副本。此路径不启动验证、编码或导出任务。</summary>
+    public async Task<BackendOperationResult<ReviewPreviewDto>> CaptureMcpReviewAsync(
         string clientId, string sessionId, string expectedRevision, string? renderBackend = null,
-        Func<bool>? canPublish = null, Action<string, string>? onJob = null, CancellationToken cancellationToken = default)
+        Func<bool>? canPublish = null, CancellationToken cancellationToken = default)
     {
-        if (_persistence is null) return Reject<McpReviewArtifact>(BackendErrorCode.TaskUnavailable, "审片需要持久化工程宿主。");
+        if (_persistence is null) return Reject<ReviewPreviewDto>(BackendErrorCode.TaskUnavailable, "审片需要持久化工程宿主。");
         if (!TryGet(clientId, sessionId, out ProjectSession session))
-            return BackendOperationResult<McpReviewArtifact>.Rejected(MissingSessionError(sessionId));
+            return BackendOperationResult<ReviewPreviewDto>.Rejected(MissingSessionError(sessionId));
+        if (renderBackend is not (null or "cpu" or "gpu"))
+            return BackendOperationResult<ReviewPreviewDto>.Rejected(InvalidRenderBackend());
+
+        await _reviewWrites.WaitAsync(cancellationToken).ConfigureAwait(false);
+        string? staging = null;
         BackendProjectRuntimeInputLease? inputs = null;
         IDisposable? audio = null;
         try
@@ -57,109 +60,57 @@ public sealed partial class ProjectSessionRegistry
             using IDisposable? client = PinProjectFileClient(clientId);
             Project project;
             ProjectSnapshot snapshot;
+            long audioDuration;
             await session.Writer.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (CheckPersistenceMutation(session, expectedRevision) is { } error)
-                    return BackendOperationResult<McpReviewArtifact>.Rejected(error);
+                if (CheckSession() is { } error) return BackendOperationResult<ReviewPreviewDto>.Rejected(error);
                 project = session.Workspace.Project;
                 snapshot = ProjectSnapshot.FromProject(project);
+                audioDuration = session.AudioDurationUs;
                 inputs = session.AcquireProjectRuntimeInput(snapshot);
                 if (!string.IsNullOrEmpty(session.AudioAssetId)) audio = _resources.AcquireReference(clientId, session.AudioAssetId);
             }
             finally { session.Writer.Release(); }
 
-            CheckReviewGrant(canPublish, cancellationToken);
-            bool includeAudio = audio is not null || snapshot.AudioMedia is not null || snapshot.AudioPath is not null;
-            var format = AvailableExportFormats()
-                .Where(item => item.Format is "opaqueWebmVp9" or "opaqueMp4" && (!includeAudio || item.SupportsAudio))
-                .OrderByDescending(item => item.Format == "opaqueWebmVp9").FirstOrDefault();
-            if (format is null) return Reject<McpReviewArtifact>(BackendErrorCode.TaskUnavailable,
-                includeAudio ? "未部署支持工程音轨的 WebM 或 MP4 导出器。" : "未部署 WebM 或 MP4 导出器。");
-
-            // 轮次操作已有自己的幂等回执，内部任务仍经过正式准入、固定输入、资源队列与任务账本。
-            var validationStart = await StartValidationCoreAsync(clientId, sessionId,
-                new(expectedRevision, Math.Min(3, ValidationCapabilities.MaxFramesPerOutput), RenderBackend: renderBackend),
+            string backend = renderBackend ?? (ScriptBackendRequirement.RequiresVulkan(snapshot) ? "gpu" : _renderBackends?.DefaultBackend ?? "cpu");
+            if (ScriptBackendError(snapshot, backend) is { } backendError)
+                return BackendOperationResult<ReviewPreviewDto>.Rejected(backendError);
+            string id = "preview-" + Guid.NewGuid().ToString("N");
+            string pending = Path.Combine(ReviewRoot, ReviewPending + id);
+            staging = pending;
+            var preview = await Task.Run(() => StageReview(id, pending, project, snapshot, audioDuration, backend, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
-            var validation = await AwaitReviewJobAsync(clientId, validationStart, onJob, cancellationToken).ConfigureAwait(false);
-            if (validation.Error is { } validationError) return BackendOperationResult<McpReviewArtifact>.Rejected(validationError);
-            var checkedJob = validation.Response!;
-            if (checkedJob.ValidationResult is not { Passed: true } || checkedJob.Input is not { } checkedInput)
-                return Reject<McpReviewArtifact>(BackendErrorCode.TaskExecutionFailed, "工程验证未通过，请查看验证报告。");
-            var validationReport = ReadValidationResult(clientId, checkedJob.JobId);
-            if (validationReport.Error is { } reportError) return BackendOperationResult<McpReviewArtifact>.Rejected(reportError);
-
-            CheckReviewGrant(canPublish, cancellationToken);
-            var exportStart = await StartExportCoreAsync(clientId, sessionId, new(expectedRevision, format.Format,
-                includeAudio, RenderBackend: checkedInput.RenderBackend, VerificationMode: WorkerExportContract.FullDecodeVerificationMode),
-                cancellationToken).ConfigureAwait(false);
-            var exported = await AwaitReviewJobAsync(clientId, exportStart, onJob, cancellationToken).ConfigureAwait(false);
-            if (exported.Error is { } exportError) return BackendOperationResult<McpReviewArtifact>.Rejected(exportError);
-            var job = exported.Response!;
-            if (job.Input is not { } input || job.ExportInput is not { } options || job.ExportResult is not { } result
-                || input.SourceId != sessionId || input.SourceRevision != expectedRevision
-                || checkedInput with { FramesPerOutput = input.FramesPerOutput } != input
-                || options.Format != format.Format || options.IncludeAudio != includeAudio
-                || result.Artifact.ContentType != format.ContentType || result.Artifact.SizeBytes <= 0)
-                return Reject<McpReviewArtifact>(BackendErrorCode.TaskExecutionFailed, "验证和导出未能固定同一份工程输入。");
-            if (result.FallbackDiagnosticCount > 0)
-                return Reject<McpReviewArtifact>(BackendErrorCode.TaskExecutionFailed, "成片包含效果兜底，请检查导出诊断后重新送审。");
-            CheckReviewGrant(canPublish, cancellationToken);
-            var exportReport = ReadExportResult(clientId, job.JobId);
-            if (exportReport.Error is { } exportReportError) return BackendOperationResult<McpReviewArtifact>.Rejected(exportReportError);
-            var media = AcquireExportRead(clientId, job.JobId);
-            if (media.Error is { } mediaError) return BackendOperationResult<McpReviewArtifact>.Rejected(mediaError);
-            using var lease = media.Response!;
-            var plan = CompositionFramePlan.Create(long.Parse(input.OutputDurationUs!, CultureInfo.InvariantCulture),
-                new(input.FrameRateNumerator, input.FrameRateDenominator));
-            var artifact = new McpReviewArtifact("film-" + Guid.NewGuid().ToString("N"), expectedRevision, format.Format,
-                format.ContentType, input.CanvasWidth, input.CanvasHeight, input.FrameRateNumerator, input.FrameRateDenominator,
-                plan.TotalFrames, plan.VideoDurationUs, lease.Artifact.SizeBytes, lease.Artifact.Sha256, includeAudio,
-                ReviewFingerprint(snapshot), checkedJob.JobId, job.JobId);
-            await StoreReviewAsync(artifact, project, lease.Stream, input, options,
-                validationReport.Response!, exportReport.Response!, canPublish, cancellationToken).ConfigureAwait(false);
-            return BackendOperationResult<McpReviewArtifact>.Success(artifact);
+            await session.Writer.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (CheckSession() is { } error) return BackendOperationResult<ReviewPreviewDto>.Rejected(error);
+                Directory.Move(pending, Path.Combine(ReviewRoot, id));
+                staging = null;
+                return BackendOperationResult<ReviewPreviewDto>.Success(preview);
+            }
+            finally { session.Writer.Release(); }
         }
-        catch (ResourceStoreException error) { return PersistenceFailure<McpReviewArtifact>(error); }
+        catch (ResourceStoreException error) { return PersistenceFailure<ReviewPreviewDto>(error); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SnapshotContractException
             or InvalidDataException or EffectPackageException or ArgumentException or OverflowException)
-        { return Reject<McpReviewArtifact>(BackendErrorCode.TaskExecutionFailed, "固定审片副本失败，请检查磁盘空间、源资源与任务报告。"); }
+        { return Reject<ReviewPreviewDto>(BackendErrorCode.TaskExecutionFailed, "固定审片副本失败，请检查工程时长、磁盘空间与源资源。"); }
         finally
         {
+            if (staging is not null) ClearReviewStaging(staging);
             audio?.Dispose();
             inputs?.Dispose();
+            _reviewWrites.Release();
         }
-    }
 
-    private void CheckReviewGrant(Func<bool>? canPublish, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (Volatile.Read(ref _stopping) != 0)
-            throw new ResourceStoreException(BackendErrorCode.SessionClosing, "宿主正在停止。");
-        if (canPublish is not null && !canPublish())
-            throw new ResourceStoreException(BackendErrorCode.UnauthorizedClient, "协作授权已失效，未发布审片成片。");
-    }
-
-    private async Task<BackendOperationResult<JobResponse>> AwaitReviewJobAsync(string clientId,
-        BackendOperationResult<JobResponse> accepted, Action<string, string>? onJob, CancellationToken cancellationToken)
-    {
-        if (!accepted.Accepted) return accepted;
-        if (!TryFindJob(clientId, accepted.Response!.JobId, out var job))
-            return Reject<JobResponse>(BackendErrorCode.JobNotFound, "审片任务已过期。");
-        try
+        BackendErrorResponse? CheckSession()
         {
-            onJob?.Invoke(accepted.Response.Kind, job.Id);
-            await job.Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Volatile.Read(ref _stopping) != 0) return new(BackendErrorCode.SessionClosing, "宿主正在停止。");
+            if (!TryGet(clientId, sessionId, out ProjectSession current) || !ReferenceEquals(current, session))
+                return MissingSessionError(sessionId);
+            if (CheckPersistenceMutation(session, expectedRevision) is { } error) return error;
+            return canPublish is null || canPublish() ? null : new(BackendErrorCode.UnauthorizedClient, "协作授权已失效，未发布审片。");
         }
-        catch
-        {
-            if (!job.Completion.IsCompleted) job.Cancel();
-            throw;
-        }
-        var response = job.Read();
-        return response.State == "succeeded" ? BackendOperationResult<JobResponse>.Success(response)
-            : BackendOperationResult<JobResponse>.Rejected(response.Error is { } error
-                ? error with { FailureCode = error.FailureCode ?? response.FailureCode }
-                : new(BackendErrorCode.TaskExecutionFailed, "审片任务未完成。"));
     }
 }

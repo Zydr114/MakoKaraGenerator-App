@@ -10,6 +10,7 @@ internal static partial class ServerEndpoints
         app.MapGet("/api/v1/project-sessions/{id}/collaboration", GetCollaborationAsync);
         app.MapPost("/api/v1/project-sessions/{id}/collaboration", ChangeReviewAsync);
         app.MapGet("/api/v1/project-sessions/{id}/collaboration/media/{artifactId}", ReviewContentAsync);
+        app.MapGet("/api/v1/project-sessions/{id}/collaboration/previews/{artifactId}/frames/{frameIndex}", ReviewPreviewFrameAsync);
     }
 
     private static async Task<IResult> GetCollaborationAsync(string id, HttpRequest request, McpReviews reviews)
@@ -54,5 +55,19 @@ internal static partial class ServerEndpoints
             return;
         }
         await ReadReviewMediaAsync(context, projects, artifact);
+    }
+
+    private static async Task<IResult> ReviewPreviewFrameAsync(string id, string artifactId, int frameIndex,
+        HttpContext context, McpReviews reviews, PreviewBackendService previews)
+    {
+        if (context.Request.Query.Count != 0) return InvalidMcpQuery();
+        string owner = Client(context.Request);
+        var session = await reviews.OpenAsync(owner, id).ConfigureAwait(false);
+        if (session?.Journal.Preview(artifactId) is not { } preview)
+            return Error(new(BackendErrorCode.ResourceNotFound, "找不到此工程的审片副本。"));
+        var result = await previews.RenderReviewFrameAsync(owner, id, preview, frameIndex, context.RequestAborted).ConfigureAwait(false);
+        if (result.Error is { } error) return Error(error);
+        context.Response.Headers.CacheControl = "private, no-store";
+        return Results.Bytes(result.Response!, "image/png");
     }
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
 
@@ -49,32 +48,28 @@ internal sealed partial class ReviewJournal
                 return BackendOperationResult<ReviewRoundDto>.Rejected(new(BackendErrorCode.RevisionConflict, "上一轮的意见版本已改变。"));
             var item = new ReviewRoundDto(round.RoundId, round.HeadRevision, "0", "rendering",
                 summary, now, [], [], ParentRoundId: round.ParentRoundId, Evidence: evidence);
-            // Only completed exports are durable. A failed attempt can retry this round without replacing prior films.
+            // Only completed snapshots are durable. Preserve earlier sources when retrying.
             _entries = [new(item), .. _entries.Where(e => e.Round.State != "failed")];
             grant.Round = null;
             return BackendOperationResult<ReviewRoundDto>.Success(item);
         }
     }
 
-    public bool Finish(McpGrant grant, McpRound round, McpReviewArtifact? artifact, string? failure)
+    public bool Finish(McpGrant grant, McpRound round, ReviewPreviewDto? preview, string? failure)
     {
         lock (_gate)
         {
             var head = _entries[0].Round;
             if (head.RoundId != round.RoundId || head.State != "rendering") return false;
-            if (artifact is not null && failure is null)
+            if (preview is not null && failure is null)
             {
-                var film = new ReviewFilmDto(artifact.ArtifactId, artifact.ContentType, artifact.Width, artifact.Height,
-                    artifact.FrameRateNumerator, artifact.FrameRateDenominator, artifact.FrameCount,
-                    artifact.DurationUs.ToString(CultureInfo.InvariantCulture), artifact.SizeBytes.ToString(CultureInfo.InvariantCulture),
-                    artifact.Sha256, artifact.IncludeAudio);
-                var pending = head with { Film = film, State = "pending", ReviewRevision = Next(head) };
-                var error = Save([new(pending, artifact), .. _entries.Skip(1)]);
+                var pending = head with { Preview = preview, State = "pending", ReviewRevision = Next(head) };
+                var error = Save([new(pending), .. _entries.Skip(1)]);
                 if (error is null) return true;
                 failure = error.Message;
             }
             grant.Round = round;
-            _entries[0] = new(head with { State = "failed", Error = failure ?? "未能生成成片。" });
+            _entries[0] = new(head with { State = "failed", Error = failure ?? "未能保存审片副本。" });
             return false;
         }
     }

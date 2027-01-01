@@ -67,6 +67,14 @@ internal sealed partial class ReviewJournal(string root, string? path)
         lock (_gate) return _entries.FirstOrDefault(e => e.Artifact?.ArtifactId == id)?.Artifact;
     }
 
+    public ReviewPreviewDto? Preview(string id)
+    {
+        lock (_gate) return _entries.FirstOrDefault(e => e.Round.Preview?.ArtifactId == id)?.Round.Preview;
+    }
+
+    public static long FrameTimeUs(int index, int numerator, int denominator) =>
+        checked((long)((Int128)index * 1_000_000 * denominator / numerator));
+
     public void BindPath(string key)
     {
         lock (_gate)
@@ -83,7 +91,7 @@ internal sealed partial class ReviewJournal(string root, string? path)
         {
             if (new FileInfo(FilePath).Length > MaxBytes) return;
             var data = JsonSerializer.Deserialize<Entry[]>(File.ReadAllBytes(FilePath));
-            if (data is not { Length: > 0 } || data[0]?.Artifact?.SourceSha256 != fingerprint) return;
+            if (data is not { Length: > 0 } || (data[0]?.Round?.Preview?.SourceSha256 ?? data[0]?.Artifact?.SourceSha256) != fingerprint) return;
             _entries = data;
             _entries[0] = data[0] with { Round = data[0].Round with { AlignedRevision = revision } };
         }
@@ -101,9 +109,8 @@ internal sealed partial class ReviewJournal(string root, string? path)
         string temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".pending";
         try
         {
-            // A late reply to a previous film can arrive while a new export is running or has failed.
-            // Only completed films have the fingerprint needed to recover a journal after restart.
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(entries.Where(e => e.Artifact is not null).ToArray());
+            // A late reply may arrive while a later snapshot is being prepared. Persist completed sources only.
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(entries.Where(e => e.Artifact is not null || e.Round.Preview is not null).ToArray());
             if (bytes.Length > MaxBytes) return new(BackendErrorCode.ResourceQuotaExceeded, "本工程的审片记录已达容量上限。");
             Directory.CreateDirectory(root);
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -139,9 +146,10 @@ internal sealed partial class ReviewJournal(string root, string? path)
                 || string.IsNullOrWhiteSpace(n.Text) || n.Text.Length > 2000 || n.Intent is not ("change" or "approve")
                 || n.Scope is not ("line" or "project" or "region" or "application")
                 || n.Scope == "line" && n.LineId is null || n.Scope == "application" && n.ApplicationId is null
-                || (n.LineId is null) != (n.BranchId is null) || n.RecipeId is not null && n.ApplicationId is null
+                || (n.LineId is null) != (n.BranchId is null) || n.TokenId is not null && n.LineId is null
+                || n.RecipeId is not null && n.ApplicationId is null
                 || n.Scope == "region" && n.Region is null || n.FrameIndex < 0 || n.FrameIndex >= frames) return true;
-            foreach (string? id in new[] { n.LineId, n.BranchId, n.RecipeId, n.ApplicationId })
+            foreach (string? id in new[] { n.LineId, n.BranchId, n.RecipeId, n.ApplicationId, n.NodeId, n.TokenId, n.ClipId })
                 if (id is not null && (string.IsNullOrWhiteSpace(id) || id.Length > 256)) return true;
             if (n.Region is { } r && (n.FrameIndex is null || !(r.X >= 0 && r.Y >= 0 && r.Width > 0 && r.Height > 0 &&
                 r.X + r.Width <= 1 && r.Y + r.Height <= 1))) return true;
@@ -159,7 +167,7 @@ internal sealed partial class ReviewJournal(string root, string? path)
                 || input.Feedback is { Length: > 4000 } || input.Action != "draft" && input.Feedback is not null
                 || (input.Action is "align" or "reopen") != (input.ExpectedRevision is not null))
                 return Reject(BackendErrorCode.InvalidRequest, "请检查审片动作与字段。");
-            // A failed export has no film. A human may still align the latest submitted film
+            // An unsuccessful attempt has no durable source. A human may still align the latest submitted review
             // after taking over the project, then retry with the new feedback revision.
             var rounds = input.Action == "align" ? _entries.SkipWhile(e => e.Round.State == "failed").ToArray() : _entries;
             if (rounds.FirstOrDefault() is not { } head || head.Round.RoundId != input.RoundId)
@@ -167,9 +175,9 @@ internal sealed partial class ReviewJournal(string root, string? path)
             var current = head.Round;
             if (current.ReviewRevision != input.ExpectedReviewRevision || input.ExpectedRevision is { } expected && expected != revision)
                 return Reject(BackendErrorCode.RevisionConflict, "工程或审片版本已改变，请刷新后核对。");
-            if (current.Film is null || current.State != (input.Action switch { "align" => "submitted", "reopen" => "approved", _ => "pending" }))
+            if ((current.Preview?.FrameCount ?? current.Film?.FrameCount) is not int frames || current.State != (input.Action switch { "align" => "submitted", "reopen" => "approved", _ => "pending" }))
                 return Reject(BackendErrorCode.SessionConflict, "此轮当前状态不允许该操作。");
-            if (input.Notes is { } notes && InvalidNotes(notes, current.Film.FrameCount))
+            if (input.Notes is { } notes && InvalidNotes(notes, frames))
                 return Reject(BackendErrorCode.InvalidRequest, "请检查意见、对象、帧号和归一化区域。");
             if (input.Action == "submit" && current.Notes.Length == 0 && string.IsNullOrWhiteSpace(current.Feedback))
                 return Reject(BackendErrorCode.InvalidRequest, "提交前请先保存意见。");

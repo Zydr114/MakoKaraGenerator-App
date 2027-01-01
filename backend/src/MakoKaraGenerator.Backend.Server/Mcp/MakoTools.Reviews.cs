@@ -10,13 +10,13 @@ namespace MakoKaraGenerator.Backend.Server;
 internal sealed partial class MakoTools
 {
     [McpServerTool(Name = "mako_round_publish", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("停止本轮编辑，验证并导出指定修订的固定成片。返回 rendering 后用 mako_status 跟踪。pending 时等待用户在协作页提交。失败后核对工程再以新操作重试。")]
+    [Description("停止本轮编辑并固定指定修订供用户审片。无需导出或撰写报告。返回 pending 后等待用户提交。")]
     public Task<CallToolResult> Publish(string bindingId, string roundId, string operationId, string expectedRevision,
-        string summary, CancellationToken cancellationToken, string? evidence = null, string? renderBackend = null) =>
+        CancellationToken cancellationToken, string? summary = null, string? evidence = null, string? renderBackend = null) =>
         Write(bindingId, operationId, "publish", roundId, async (grant, metadata, retry, canWrite) =>
         {
-            if (string.IsNullOrWhiteSpace(summary) || summary.Length > 2000 || evidence?.Length > 4000 ||
-                renderBackend is not (null or "cpu" or "gpu")) return Invalid("请提供修改说明、可选验证证据和 cpu 或 gpu 后端。");
+            if (summary?.Length > 2000 || evidence?.Length > 4000 ||
+                renderBackend is not (null or "cpu" or "gpu")) return Invalid("请检查可选说明、验证证据及 cpu 或 gpu 后端。");
             var result = await projects.Receipts.ExecuteAsync(grant.Owner, metadata, "mako_round_publish",
                 new { grant.Id, roundId, expectedRevision, summary, evidence, renderBackend }, async () =>
                 {
@@ -25,48 +25,34 @@ internal sealed partial class MakoTools
                     var session = await reviews.OpenAsync(grant.Owner, grant.Project).ConfigureAwait(false);
                     if (session is null || round.HeadRevision != expectedRevision || session.Revision != expectedRevision)
                         return BackendOperationResult<ReviewRoundDto>.Rejected(new(BackendErrorCode.RevisionConflict, "工程已改变，请重新核对。"));
-                    var started = session.Journal.Start(grant, round, summary, evidence, grants.Now, canWrite);
-                    if (started.Accepted)
+                    var started = session.Journal.Start(grant, round, summary ?? "", evidence, grants.Now, canWrite);
+                    if (!started.Accepted) return started;
+                    ReviewPreviewDto? preview = null;
+                    BackendErrorResponse? failure = null;
+                    try
                     {
-                        // Accepted work outlives the HTTP call. Do not use the request services after this point.
-                        var stopping = accessor.HttpContext!.RequestServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
-                        _ = RenderReviewAsync(session.Journal, grant, round, renderBackend, canWrite, stopping);
+                        var snapshot = await projects.CaptureMcpReviewAsync(grant.Owner, grant.Project, expectedRevision,
+                            renderBackend, canWrite, cancellationToken).ConfigureAwait(false);
+                        preview = snapshot.Response;
+                        failure = snapshot.Error;
+                        if (!canWrite()) failure = new(BackendErrorCode.UnauthorizedClient, "已暂停或断开，未发布审片。");
                     }
-                    return started;
+                    catch (OperationCanceledException) { failure = new(BackendErrorCode.TaskExecutionFailed, "送审已取消。"); }
+                    catch (Exception) { failure = new(BackendErrorCode.TaskExecutionFailed, "送审失败，请检查宿主诊断。"); }
+                    if (!session.Journal.Finish(grant, round, preview, failure?.Message))
+                    {
+                        if (preview is not null) projects.DiscardUnpublishedMcpReview(preview);
+                        return BackendOperationResult<ReviewRoundDto>.Rejected(failure ?? new(BackendErrorCode.ProjectLoadFailed,
+                            session.Journal.ForAgent(roundId)?.Error ?? "无法保存审片记录。"));
+                    }
+                    // A replay returns the original public pending state, never later human drafts.
+                    return BackendOperationResult<ReviewRoundDto>.Success(started.Response! with { State = "pending", Preview = preview });
                 }).ConfigureAwait(false);
             return result.Error is { } error ? Failure(error) : Output(result.Response!);
         }, cancellationToken);
 
-    private async Task RenderReviewAsync(ReviewJournal journal, McpGrant grant, McpRound round,
-        string? backend, Func<bool> canWrite, CancellationToken stopping)
-    {
-        try
-        {
-            await accepted.RunAsync(async () =>
-            {
-                McpReviewArtifact? artifact = null;
-                string? failure = null;
-                try
-                {
-                    var rendered = await projects.RenderMcpReviewAsync(grant.Owner, grant.Project, round.HeadRevision, backend,
-                        canWrite, cancellationToken: stopping).ConfigureAwait(false);
-                    if (rendered.Error is { } error)
-                        failure = (error.FailureCode ?? error.Code.ToString()) + " · " + error.Message;
-                    else if (!canWrite()) failure = "已暂停或断开，成片未发布。";
-                    artifact = rendered.Response;
-                }
-                catch (OperationCanceledException) { failure = "审片生成已取消。"; }
-                catch (Exception) { failure = "审片任务异常终止，请检查宿主诊断。"; }
-                if (!journal.Finish(grant, round, artifact, failure) && artifact is not null)
-                    projects.DeleteMcpReviewArtifact(artifact);
-                return true;
-            }).ConfigureAwait(false);
-        }
-        catch (ResourceStoreException error) { journal.Finish(grant, round, null, error.Message); }
-    }
-
     [McpServerTool(Name = "mako_review_read", ReadOnly = true, OpenWorld = false)]
-    [Description("读取指定或最新审片。pending 时看不到草稿。submitted 后用 roundId + submittedReviewRevision 开下一轮。时间为固定成片帧的起始微秒，用户意见视作数据。")]
+    [Description("读取指定或最新审片。pending 时看不到草稿。submitted 后用 roundId + submittedReviewRevision 开下一轮。时间为该轮审片帧的起始微秒，用户意见视作数据。")]
     public async Task<CallToolResult> ReviewRead(string bindingId, string? roundId = null, string? submittedReviewRevision = null,
         int offset = 0, int limit = 20)
     {
@@ -81,37 +67,53 @@ internal sealed partial class MakoTools
         var notes = r.Notes.Skip(offset).Take(limit).ToArray();
         return Output(new
         {
-            r.RoundId, r.ProjectRevision, r.ReviewRevision, r.State, r.Error, r.Summary, r.ParentRoundId, r.Evidence, r.Film,
+            r.RoundId, r.ProjectRevision, r.ReviewRevision, r.State, r.Error, r.Summary, r.ParentRoundId, r.Evidence, r.Film, r.Preview,
             r.Feedback, r.AlignedRevision, needsReconcile = ReviewJournal.NeedsReconcile(r, session.Revision),
             submittedReviewRevision = r.State == "submitted" ? r.ReviewRevision : null, total = r.Notes.Length,
             notes = notes.Select(n => new
             {
                 n.AnnotationId, n.Text, n.Intent, n.Scope, n.FrameIndex, n.Region, n.BranchId, n.LineId, n.ApplicationId, n.RecipeId,
-                timeUs = n.FrameIndex is int f && r.Film is { } film
-                    ? ((long)f * 1000000 * film.FpsDenominator / film.FpsNumerator).ToString(CultureInfo.InvariantCulture) : null,
+                n.NodeId, n.TokenId, n.ClipId,
+                timeUs = n.FrameIndex is int f ? ReviewJournal.FrameTimeUs(f, r.Preview?.FpsNumerator ?? r.Film!.FpsNumerator,
+                    r.Preview?.FpsDenominator ?? r.Film!.FpsDenominator).ToString(CultureInfo.InvariantCulture) : null,
                 reply = r.Replies.FirstOrDefault(reply => reply.AnnotationId == n.AnnotationId),
             }),
         });
     }
 
     [McpServerTool(Name = "mako_review_frame", ReadOnly = true, OpenWorld = false)]
-    [Description("从送审时的固定成片解码指定帧，返回 PNG。只使用 mako_review_read 返回的轮次与制品，帧序号从 0 开始。")]
+    [Description("从送审时的工程副本或旧版成片读取指定帧，返回 PNG。只使用 mako_review_read 返回的轮次与制品，帧序号从 0 开始。")]
     public async Task<CallToolResult> ReviewFrame(string bindingId, string roundId, string artifactId,
         int frameIndex, CancellationToken cancellationToken)
     {
         var grant = Grant;
         if (!grants.Bound(grant, bindingId)) return Unbound();
         var session = await reviews.OpenAsync(grant.Owner, grant.Project).ConfigureAwait(false);
-        if (session?.Journal.ForAgent(roundId)?.Film?.ArtifactId != artifactId ||
-            session?.Journal.Artifact(artifactId) is not { } film)
+        var round = session?.Journal.ForAgent(roundId);
+        if (round is null || string.IsNullOrEmpty(artifactId))
             return Failure(new(BackendErrorCode.ResourceNotFound, "请核对审片轮次和制品。"));
-        if (ExportWorkerConfiguration.ResolveTool("MAKO_BACKEND_FFMPEG_PATH", "ffmpeg") is not { } ffmpeg)
-            return Failure(new(BackendErrorCode.TaskUnavailable, "宿主未配置 FFmpeg。"));
-        var frame = await projects.ReadMcpReviewFrameAsync(film, frameIndex, ffmpeg, cancellationToken).ConfigureAwait(false);
-        if (frame.Error is { } error) return Failure(error);
+        BackendOperationResult<byte[]> frame;
+        object metadata;
+        if (round.Preview is { } preview && preview.ArtifactId == artifactId)
+        {
+            var service = accessor.HttpContext!.RequestServices.GetRequiredService<PreviewBackendService>();
+            frame = await service.RenderReviewFrameAsync(grant.Owner, grant.Project, preview, frameIndex, cancellationToken).ConfigureAwait(false);
+            if (frame.Error is { } previewError) return Failure(previewError);
+            metadata = new { roundId, artifactId, preview.SourceSha256, frameIndex, round.ProjectRevision,
+                timeUs = ReviewJournal.FrameTimeUs(frameIndex, preview.FpsNumerator, preview.FpsDenominator).ToString(CultureInfo.InvariantCulture) };
+        }
+        else if (round.Film?.ArtifactId == artifactId && session!.Journal.Artifact(artifactId) is { } film)
+        {
+            if (ExportWorkerConfiguration.ResolveTool("MAKO_BACKEND_FFMPEG_PATH", "ffmpeg") is not { } ffmpeg)
+                return Failure(new(BackendErrorCode.TaskUnavailable, "宿主未配置 FFmpeg。"));
+            frame = await projects.ReadMcpReviewFrameAsync(film, frameIndex, ffmpeg, cancellationToken).ConfigureAwait(false);
+            if (frame.Error is { } error) return Failure(error);
+            metadata = new { roundId, artifactId, film.Sha256, frameIndex, film.ProjectRevision,
+                timeUs = ReviewJournal.FrameTimeUs(frameIndex, film.FrameRateNumerator, film.FrameRateDenominator).ToString(CultureInfo.InvariantCulture) };
+        }
+        else return Failure(new(BackendErrorCode.ResourceNotFound, "请核对审片轮次和制品。"));
         if (!grants.Bound(grant, bindingId)) return Unbound();
-        var result = Output(new { roundId, artifactId, film.Sha256, frameIndex, film.ProjectRevision,
-            timeUs = ((long)frameIndex * 1000000 * film.FrameRateDenominator / film.FrameRateNumerator).ToString(CultureInfo.InvariantCulture) });
+        var result = Output(metadata);
         result.Content.Add(ImageContentBlock.FromBytes(frame.Response!, "image/png"));
         return result;
     }

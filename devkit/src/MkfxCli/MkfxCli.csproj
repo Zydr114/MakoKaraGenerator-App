@@ -1,0 +1,87 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>mkfx</AssemblyName>
+    <RootNamespace>MakoKaraGenerator.MkfxCli</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <ScriptFrameworkReferenceVersion Condition="'$(ScriptFrameworkReferenceVersion)' == ''">10.0.0</ScriptFrameworkReferenceVersion>
+    <!-- 单文件体积优化：裁剪非中/英 Roslyn 卫星语言包与相关文档文件 -->
+    <SatelliteResourceLanguages Condition="'$(SatelliteResourceLanguages)' == ''">zh-Hans;en</SatelliteResourceLanguages>
+    <AllowedReferenceRelatedFileExtensions Condition="'$(PublishSingleFile)' == 'true'">.none</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MkfxCli.Tests" />
+    <ProjectReference Include="$(MakoBackendRoot)/src/MakoKaraGenerator.Application/MakoKaraGenerator.Application.csproj" />
+    <ProjectReference Include="$(MakoBackendRoot)/src/MakoKaraGenerator.Runtime.Hosting/MakoKaraGenerator.Runtime.Hosting.csproj" />
+    <ProjectReference Include="$(MakoBackendRoot)/src/MakoKaraGenerator.Scripting.Abstractions/MakoKaraGenerator.Scripting.Abstractions.csproj" />
+    <ProjectReference Include="$(MakoBackendRoot)/src/MakoKaraGenerator.Scripting.Compiler/MakoKaraGenerator.Scripting.Compiler.csproj" />
+    <PackageDownload Include="Microsoft.NETCore.App.Ref" Version="[$(ScriptFrameworkReferenceVersion)]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/ResourceHanRounded-Bold.ttc.br" LogicalName="MkfxCli.Assets.ResourceHanRounded-Bold.ttc.br" />
+    <!-- 一键安装只复制可执行文件，单文件内也保留字体许可。 -->
+    <EmbeddedResource Include="../../third-party/resource-han-rounded/LICENSE.txt" LogicalName="MkfxCli.Assets.ResourceHanRounded-OFL.txt" />
+    <None Include="../../third-party/resource-han-rounded/LICENSE.txt" Link="third-party/ResourceHanRounded-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Assets/tori.kasuga.txt" LogicalName="MkfxCli.Assets.tori.kasuga.txt" />
+    <EmbeddedResource Include="Assets/Backgrounds/*.webp" LogicalName="MkfxCli.Assets.Backgrounds.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../../docs/style-reference/08-api-signature-index.md" LogicalName="MkfxCli.Assets.api-index.md" />
+  </ItemGroup>
+
+  <!--
+    将 net10.0 脚本参考程序集 + 宿主 MakoKaraGenerator.Scripting.Abstractions.dll 打包为单个内嵌 ZIP，
+    供 PublishSingleFile=true 模式下首次运行时自解压到用户缓存目录，彻底消除外置散文件依赖。
+  -->
+  <Target Name="CreateScriptRefsBundle" BeforeTargets="AssignTargetPaths;PrepareResources" DependsOnTargets="ResolveProjectReferences">
+    <PropertyGroup>
+      <_ScriptRefPackageDir>$(NuGetPackageRoot)microsoft.netcore.app.ref/$(ScriptFrameworkReferenceVersion)</_ScriptRefPackageDir>
+      <_ScriptRefsStageDir>$(IntermediateOutputPath)script-refs-stage</_ScriptRefsStageDir>
+      <_ScriptRefsBundleZip>$(IntermediateOutputPath)script-refs-bundle.zip</_ScriptRefsBundleZip>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_BclRefDlls Include="$(_ScriptRefPackageDir)/ref/net10.0/*.dll" />
+      <_SdkAbstractionsDll Include="@(_ResolvedProjectReferencePaths)"
+                           Condition="'%(Filename)%(Extension)' == 'MakoKaraGenerator.Scripting.Abstractions.dll'" />
+    </ItemGroup>
+
+    <Error Condition="'@(_BclRefDlls)' == ''"
+           Text="找不到 Microsoft.NETCore.App.Ref $(ScriptFrameworkReferenceVersion) 参考程序集目录：$(_ScriptRefPackageDir)" />
+    <Error Condition="'@(_SdkAbstractionsDll)' == ''"
+           Text="无法从项目引用中定位 MakoKaraGenerator.Scripting.Abstractions.dll。" />
+
+    <RemoveDir Directories="$(_ScriptRefsStageDir)" />
+    <MakeDir Directories="$(_ScriptRefsStageDir)/net10.0;$(_ScriptRefsStageDir)/sdk" />
+    <Copy SourceFiles="@(_BclRefDlls)" DestinationFolder="$(_ScriptRefsStageDir)/net10.0" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_SdkAbstractionsDll)" DestinationFolder="$(_ScriptRefsStageDir)/sdk" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(_ScriptRefPackageDir)/LICENSE.TXT" DestinationFolder="$(_ScriptRefsStageDir)"
+          Condition="Exists('$(_ScriptRefPackageDir)/LICENSE.TXT')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(_ScriptRefPackageDir)/THIRD-PARTY-NOTICES.TXT" DestinationFolder="$(_ScriptRefsStageDir)"
+          Condition="Exists('$(_ScriptRefPackageDir)/THIRD-PARTY-NOTICES.TXT')" SkipUnchangedFiles="true" />
+
+    <ZipDirectory SourceDirectory="$(_ScriptRefsStageDir)" DestinationFile="$(_ScriptRefsBundleZip)" Overwrite="true" />
+
+    <ItemGroup>
+      <EmbeddedResource Include="$(_ScriptRefsBundleZip)" LogicalName="MkfxCli.Assets.script-refs-bundle.zip" />
+      <EmbeddedResource Include="@(_SdkAbstractionsDll->'%(RootDir)%(Directory)%(Filename).xml')" LogicalName="MkfxCli.Assets.sdk.xml" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    单文件发布瘦身：
+    1) 剔除已内嵌的散装 script-refs/；
+    2) 剔除体积巨大的原生调试符号（例如 Windows 下 101 MB 的 libSkiaSharp.pdb / libHarfBuzzSharp.pdb）与托管 pdb/xml。
+  -->
+  <Target Name="PruneSingleFilePublishItems" AfterTargets="ComputeFilesToPublish" Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <_ExcludedPublishItems Include="@(ResolvedFileToPublish)"
+                             Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\','/').StartsWith('script-refs/'))" />
+      <_ExcludedPublishItems Include="@(ResolvedFileToPublish)"
+                             Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb' or '%(ResolvedFileToPublish.Extension)' == '.xml'" />
+      <ResolvedFileToPublish Remove="@(_ExcludedPublishItems)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

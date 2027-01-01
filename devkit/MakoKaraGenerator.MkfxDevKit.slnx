@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/MkfxCli/MkfxCli.csproj" />
+  <Project Path="tests/MkfxCli.Tests/MkfxCli.Tests.csproj" />
+</Solution>

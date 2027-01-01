@@ -190,7 +190,7 @@ public sealed class PreviewTransportSdkV2BackendTests : PreviewTransportTestBase
         ControlledRetention reservation = new(false);
         BackendPreviewInputCaptureResult captured = new(new(new("project", "source", "0"), snapshot, fixture.Factory), null, RuntimeInput: runtime);
         MethodInfo complete = typeof(PreviewBackendService).GetMethod("CompleteCaptureAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        BackendPreviewInputCaptureResult result = await (Task<BackendPreviewInputCaptureResult>)complete.Invoke(fixture.Service, [captured, reservation, false, null])!;
+        BackendPreviewInputCaptureResult result = await (Task<BackendPreviewInputCaptureResult>)complete.Invoke(fixture.Service, [captured, reservation, false, null, CancellationToken.None])!;
         Assert.Equal("PackageBackendUnsupported", result.Error!.FailureCode);
         Assert.Equal(1, reservation.Count);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => runtime.PrepareAsync());

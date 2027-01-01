@@ -5,7 +5,7 @@
 ## 首次连接
 
 1. 打开工程，提交当前正在编辑的输入框。可以使用尚未保存的工程。
-2. 在「设置 → Agent 连接」选择权限。可写工程默认勾选「允许编辑当前工程」。只想让 Agent 查看时取消勾选。制作新效果时再开启「允许效果包与模板库」，这个库由多个工程共享。
+2. 在「设置 → Agent 连接」选择权限。可写工程默认勾选「允许编辑当前工程」。只想让 Agent 查看时取消勾选。制作新效果时再开启「允许效果包与模板库」，这个库由多个工程共享。需要保存或联网时，再选择下方对应开关。
 3. 监听地址默认是 `http://127.0.0.1:27643/mcp`，也可以填写 1024 至 65535 之间的整数。点「开启本机 MCP」。端口冲突时选其他端口再开启，程序只记住成功开启的端口。多个实例要分开配置。
 4. 点「复制连接提示词」，粘贴到支持 MCP 的 Agent 对话。也可以用「复制配置」或「复制地址」在客户端原生 MCP 设置中添加服务。以下是使用默认端口时的示例。合并时只更新 `mako` 项，保留其他服务。
 
@@ -34,6 +34,18 @@ Agent 在首次连接时按引导读取[内置 makokara Skill](../backend/src/Ma
 
 > 先读主歌词、打轴和已有布局。保持歌词和时轴不变。用 mkfx-v2-authoring 编写一个轻微发光的逐字效果，在本地严格打包后上传。请先检查模板候选，再应用到指定段落。核对相同时点的帧并送审，等我在画面中提交意见，不要自动保存。
 
+## 控制协作范围
+
+| 设置 | Agent 可以做什么 |
+| --- | --- |
+| 只读 | 读取选定工程、核对设备、查看预览和已提交意见。看不到未提交的批注 |
+| 允许编辑当前工程 | 在制作轮内修改工程、导入获准使用的素材与歌词、启动音频分析及验证、正式导出。每轮有独立恢复点 |
+| 允许保存工程 | 写入授权时的工程位置。桌面端可另选一次目标，包括未保存工程。保存可能覆盖所选版本。用户另存到其他位置后，旧授权不能跟随新路径 |
+| 允许效果包与模板库 | 写包、使用工坊，管理个人模板、脚本配置和本机音频模型。工程撤销不回滚这些独立资源 |
+| 允许访问官方效果市场和模型源 | 仅在启用库权限后可选。可查询与下载官方效果包、获取内置音频模型。默认关闭 |
+
+Agent 要使用你已有的草稿时，可发起 `mako_request_user`，由你在窗口中选择一份分享。分享后可读写该草稿，不能删除。先前窗口的草稿请先在样式库认领。新建、打开、从备份恢复、查看最近工程和关闭也通过此工具请求。接受后暂停写入，并沿用工程原来的关闭确认和文件选择流程。取消关闭后按需恢复写入。拒绝不会关工程。新打开的工程需单独授权。
+
 ## 在画面上批注
 
 1. 「画面」显示 Agent 的连接与制作状态。制作时仍可播放，批注暂时禁用。要先接手，点「暂停接管」。暂停后 Agent 仍可读取工程。
@@ -52,12 +64,22 @@ Agent 在首次连接时按引导读取[内置 makokara Skill](../backend/src/Ma
 | `mako_attach` | 连接用户选定的工程，取回 `bindingId`、`project.projectRevision`、授权范围与最新审片状态 |
 | `mako_status` | 传 `bindingId` 核对当前工程修订、暂停状态、轮次、恢复点计数和最近写入修订 |
 | `mako_project_read` | 传 `bindingId`、`expectedRevision` 和 `view`。先读 `branches`，再传 `branchId` 分页读 `lyrics`。读单句 `lineLocalTransform` 时同时带上 `lineId` |
-| `mako_describe` | 传 `bindingId` 列出工程内命令。加上 `commandType` 可取单个命令的结构与所引用的定义 |
+| `mako_capabilities` | `view=summary` 返回授权和上传限制，`renderBackends`、`analysis`、`validation`、`export` 返回实际部署能力 |
+| `mako_command` | 逐条执行 `standaloneCommandTypes`，传 `command` 对象和与 `mako_edit` 相同的绑定、轮次、修订与操作 ID |
+| `mako_describe` | 传 `bindingId` 列出工程内和授权库命令。加上 `commandType` 可取单个命令的结构与所引用的定义 |
 | `mako_evaluate` | 传绑定与工程修订，`kind=font` 指定 `text` 与字体，检查实际回退及缺字。或用 `kind=styleExpression`、`source`、`expectedResult=color/stops` 和可选 `scenarios` 检查样式表达式 |
 | `mako_round_begin` | 传 `bindingId`、`expectedRevision`、`operationId`，等待返回 `roundId` 和 `checkpointId`。没有成功创建的恢复点不能编辑 |
 | `mako_edit` | 带上绑定、轮次、操作 ID、确切修订与 1–128 个 `edits`。走原有 `project.applyEdits`，批次全部成功才提交，有变化时生成一条撤销记录 |
 | `mako_round_end` | 传 `bindingId`、`roundId`、新 `operationId`，停止本轮制作并保留结果。此操作不会保存、导出或自动发起审片 |
 | `mako_detach` | 传 `bindingId` 断开并关闭此次授权 |
+
+### 素材、分析与交付
+
+1. 先检查 `mako_capabilities`。用 `mako_asset_import` 的 `kind` 区分 `lyrics`、`audio`、`image` 和 `video`。`mako_asset_read` 按本授权的 `assetId` 读摘要或分块数据。用户原有文件路径和其他授权下的标识不会开放。
+2. 歌词先用 `mako_lyrics_import_plan` 核对识别结果，再用 `mako_command` 提交 `lyrics.importAsset`。工程音频和背景素材可用 `audio.replaceAsset`、`audio.clear`、`composition.setBackgroundAsset`。`history.undo` 和 `history.redo` 只处理本轮 Agent 连续产生的修改，先核对 `round.undoSteps`、`round.redoSteps` 及工程修订。
+3. `mako_job_start` 的 `kind` 为 `analysis`、`validation`、`export` 或 `save`。用 `mako_job_read` 查 `status`、`result`，按作业类型取 `diagnostics`、`preview`、`report`、`content`。只可使用本授权的作业，取消用 `mako_job_cancel`。分析不会自动改工程，采用结果还需 `audio.analysis.apply`。`mako_audio_models` 列模型，`mako_audio_model_write` 用于注册、导入或按内置目录下载。
+4. 多音轨先通过 `mako_audio_plan` 核对输出数量和分离步骤。成片导出后逐份下载，按 `nextOffset` 续读并核对摘要。歌词用 `mako_lyrics_export` 先 `plan`，确认格式转换损失后 `export`，再用 `mako_lyrics_export_read` 取回。
+5. 交付须另有用户指令。制作中传 `roundId`。最新一轮获批且工程仍是批准的版本时，保存、验证、视频和歌词导出可以省略 `roundId`，无须重开一轮。用户暂停、撤权或工程有变时停止。详见[内置交付说明](../backend/src/MakoKaraGenerator.Backend.Server/Mcp/skills/makokara/references/delivery.md)。
 
 ### 从效果包到工程
 
@@ -66,12 +88,12 @@ Agent 在首次连接时按引导读取[内置 makokara Skill](../backend/src/Ma
 | 工具 | 调用要点 |
 | --- | --- |
 | `mako_draft_write` | `action=scaffold` 传 `name`、`template` 和可选 `packageId`。模板类型为 controller、visual、graph、material、hybrid。或用 `create` 从本授权的 `packageAssetId`、`exportId` 和名称建草稿。后续支持 update、compile、adopt、export |
-| `mako_draft_read` | 传 `bindingId` 和 `draftId`。默认 status。可查 compilation、history、files、inspect、package。草稿保存在宿主，用户也能在 GUI 编辑，Agent 只可操作本授权创建的草稿 |
-| `mako_asset_import` | 传 `fileName` 和 `base64`。单包最多 64 MiB，每块解码后最多 384 KiB。非末块设 `final=false`，后续块使用前一块返回的 `uploadId` 和字节 `offset`，每块独立编码并分配操作 ID。宿主不读取 Agent 指定的任意本地路径 |
+| `mako_draft_read` | 传 `bindingId` 和 `draftId`。默认 status。可查 compilation、history、files、inspect、package。草稿保存在宿主，用户也能在 GUI 编辑，Agent 只可操作本授权创建或用户选择分享的草稿 |
+| `mako_asset_import` | 传 `fileName` 和 `base64`。单个素材最多 64 MiB（audioModel 为 128 MiB，仍受部署配额限制），每块解码后最多 384 KiB。非末块设 `final=false`，后续块使用前一块返回的 `uploadId` 和字节 `offset`，每块独立编码并分配操作 ID。宿主不读取 Agent 指定的任意本地路径 |
 | `mako_mkfx_inspect` | 传本次授权上传的 `packageAssetId`，核对导出、参数和 `reference` |
 | `mako_compile` | 传 `packageAssetId` 和 `exportId`，核对宿主实际编译的 `succeeded`、`stale` 与诊断 |
 | `mako_template_read` | 按 `view=libraries/list/detail` 逐步获取 builtin 或 personal 的库修订、完整定义、包引用和模板修订 |
-| `mako_template_write` | 传 `libraryRevision` 和 `command`，在 personal 库执行 `create` 或 `replace`，使用 `definitionFormat=full`。替换前保存原定义和依赖包到状态目录 `collaboration/template-backups/<backupId>.mktpl`，可在 GUI 导入恢复。工程撤销不改变共享库 |
+| `mako_template_write` | 传 `libraryRevision` 和 `command`，个人库支持创建、复制、替换、改名和删除。创建与替换使用 `definitionFormat=full`。替换、改名或删除前保存原定义和依赖包到状态目录 `collaboration/template-backups/<backupId>.mktpl`，可在 GUI 导入恢复。工程撤销不改变共享库 |
 | `mako_template_preview` | 传库和模板的 ID、精确修订、`targets` 与 `timeUs`，查看实际工程候选。核对后用 `mako_edit` 执行 `presetApplications.apply`。替换模板后须对已有应用显式执行 `presetApplications.update` |
 | `mako_frame` | 按 `expectedRevision`、`timeUs`、宽高、`renderBackend` 获取图像、检查信息与诊断。前后版本使用同一时点。未授权模板库时也能检查当前工程 |
 | `mako_validate`、`mako_validation_read` | 在制作轮启动验证后传 `jobId` 轮询，检查实际设备、普通与透明帧结果和诊断。GPU 不可用时保留失败信息 |
@@ -84,6 +106,12 @@ Agent 在首次连接时按引导读取[内置 makokara Skill](../backend/src/Ma
 4. 用 `action=export` 取得 `assetId`，作为 `mako_mkfx_inspect` 的 `packageAssetId` 获取模板引用。交付文件时，`view=package` 从 `offset=0` 分块读取，按 `nextOffset` 续读，逐块解码，结束时核对完整 SHA-256。详细参数见[内置写包说明](../backend/src/MakoKaraGenerator.Backend.Server/Mcp/skills/makokara/references/mkfx.md)。
 
 **注意两个同名字段。** 预演 `mako_template_preview` 要分别传 `libraryRevision` 和摘要中的 `templateRevision`。工程编辑命令 `presetApplications.apply` 和 `presetApplications.update` 沿用原 HTTP 合同，其中 `templateRevision` 填**库修订**，取自写库返回的 `revision`。可参照[真实包集成测试](../frontend/test/integration/mcp-authoring.test.ts)。
+
+### 工坊与共享库
+
+- `mako_draft_sample`、`mako_draft_validate` 和 `mako_template_sample` 可在独立工坊场景中检查效果。草稿替换已声明的图像或字体时，先按 `kind=authorResource` 上传，再用 `view=replacement` 检查。`mako_draft_delete` 只允许移除本次授权创建的草稿，原授权可用 `restore=true` 恢复。
+- `mako_configuration_read`、`mako_configuration_write` 读取与保存草稿参数，管理个人脚本配置。`mako_describe` 查询名如 `configuration.create` 和 `template.copy`，写入时的 `command.type` 用结构内的短名。个人配置的备份通过 `restoreBackupId` 恢复为新配置。
+- `mako_template_transfer` 支持模板归档、导入预检与导入，使用 `mako_template_read` 的 `view=archive` 回读。`mako_market_read` 检索官方目录，`mako_market_import` 核对指定包和修订后取得本授权素材。尚需显式创建模板或应用到工程。详见[工坊和库操作](../backend/src/MakoKaraGenerator.Backend.Server/Mcp/skills/makokara/references/library.md)。
 
 ### 送审、反馈和下一轮
 
@@ -126,18 +154,18 @@ Agent 在首次连接时按引导读取[内置 makokara Skill](../backend/src/Ma
 
 ## 当前边界
 
-- HTTP 合同 1.92.0，工程 Schema 43。项目内授权可使用 99 项编辑，模板库授权再开放应用和更新两项。每个 GUI 客户端最多 8 个有效授权，每个工程最多一个 Agent 编辑者。
+- HTTP 合同 1.95.0，工程 Schema 43。109 条工程命令包括批次入口、101 个批内子项和 7 条独立命令。模板应用和更新需库权限。每个 GUI 客户端最多 8 个有效授权，每个工程最多一个 Agent 编辑者。
 - 每次授权最多 8 个轮前恢复点和 1024 个写操作 ID。恢复点保存在状态目录的 `collaboration/checkpoints/`，默认总预算 8 GiB。固定工程副本和旧版成片放在 `collaboration/artifacts/`，审片记录在 `collaboration/reviews/`。超额时拒绝新增，不自动删除旧副本。
 - 断开 MCP 不会清除当前工程的审片。重启后重新打开同一路径且内容指纹匹配的工程可续接。未保存工程跨宿主重启、另存到其他路径或内容变化时，不能仅凭同名或相同修订号自动找回。持久记录不写入工程本身。
 - 当前工程沿用编辑器预览。历史快照按需读取单帧，不含可连续播放的编码视频。预览不代替正式导出验证。旧版长视频按帧解码仍有 45 秒超时限制。
-- 并排对比需要两轮都有快照。旧版视频仍可单独查看。撤销重做、歌词资产导入、部分音频与背景素材操作仍需 GUI。完整范围见[等权覆盖清单](plan/makokara-mcp-coverage.md)。
+- 并排对比需要两轮都有快照。旧版视频仍可单独查看。本机文件选择、审批与跨工程切换由用户控制。完整范围见[等权覆盖清单](plan/makokara-mcp-coverage.md)。
 
 ## 本地验证
 
-从仓库根运行 `pnpm run build:desktop` 或 `pnpm run build`，再执行以下命令。集成测试使用独立临时配置和合成测试素材。[桌面验收脚本](../scripts/mcp-review-smoke.mjs)要求桌面构建及图形环境，会启动独立的 Electron 实例，在测试页拦截剪贴板写入，检查提示词、编辑同步、画面预览、区域批注和提交回读。
+从仓库根运行 `pnpm run build:desktop` 或 `pnpm run build`，再执行以下命令。集成测试使用独立临时配置和合成测试素材。[桌面验收脚本](../scripts/mcp-review-smoke.mjs)要求桌面构建及图形环境，会启动独立的 Electron 实例，在测试页拦截剪贴板写入，检查提示词、编辑同步、画面预览、区间批注、跨轮对比和拒绝关工程请求。
 
 ```sh
-pnpm --dir frontend exec vitest run test/integration/mcp.test.ts --test-timeout=180000
+pnpm --dir frontend exec vitest run test/integration/mcp.test.ts test/integration/mcp-delivery.test.ts --test-timeout=180000
 # 需要 GPU 和独立的 mkfx 可执行文件
 MAKO_MKFX_CLI=/absolute/path/to/mkfx pnpm --dir frontend exec vitest run test/integration/mcp-authoring.test.ts --test-timeout=300000
 # 可选，在临时 HOME 中使用本机 Pi SDK，无需模型或密钥

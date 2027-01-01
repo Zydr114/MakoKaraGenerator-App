@@ -25,7 +25,7 @@
 
 ### 2.1 根目录 `docs/` 现有专题文档
 
-- [本机 Agent 连接与工程共编](makokara-mcp.md)说明如何配置原生 MCP 和内置 Skill、免令牌重连、上传效果包、应用模板、纯 MCP 写包、区间批注与上一轮对比。[MkfxDevKit](../devkit/README.md)提供独立 CLI 与两份 Skill。
+- [本机 Agent 连接与工程共编](makokara-mcp.md)说明如何配置原生 MCP 和内置 Skill、免令牌重连、上传效果包、应用模板、纯 MCP 写包、区间批注、上一轮对比、工程交接与批准后交付。[MkfxDevKit](../devkit/README.md)提供独立 CLI 与两份 Skill。
 - [MakoKara MCP 开发方案](plan/makokara-mcp.md)与[接入调研和复现实验](plan/makokara-mcp-research.md)说明同机 Agent 共编、逐轮恢复、画面批注和 MkfxDevKit 独立分发的设计与验收计划。
 - [统一波形编辑器](plan/unified-waveform.md)说明当前轨叠加、下方多轨对照、自动分行、跨页选区和桌面验收方法。
 - [「画面」工作区设计提案](plan/picture-workspace.md)梳理编排与外观共用的选区、预览、属性和时间轴，并列出组件复用边界与验证方法。

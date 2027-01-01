@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.127.0**、API 合同 **1.90.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP。字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 123 个路径、139 个显式方法、109 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.127.0**、API 合同 **1.91.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP。字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 123 个路径、139 个显式方法、109 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -19,12 +19,12 @@
 4. 立即读取 `GET /api/v1/capabilities`、`GET /api/v1/runtime-info`、`GET /api/v1/render-backends`，再按工作流读取 `validation-capabilities`、`export-capabilities`、`analysis-capabilities`。能力列表和 `sourceProfiles` 是部署事实；缺能力时禁用对应 UI 并显示响应中的 reason，不根据产品版本或兼容单值猜测。
 5. 读取 `GET /api/v1/clients/{clientId}/state` 获得当前工程摘要、job 摘要和 `eventCursor`；用带认证头的 fetch 连接 `GET /api/v1/events`。优先使用 `Last-Event-ID`，否则使用 `after`。SSE 的事件只是提示，`resync.required` 后必须重新读取 state、preview 和 job 权威状态。
 
-服务只监听启动输出中的随机 loopback 地址。Origin 必须是启动器允许的精确值；不能假设端口 5000，也不能把 token 放入 URL、localStorage、日志或提交。
+GUI 服务监听启动输出中的随机 loopback 地址。MCP 使用独立端口。Origin 必须是启动器允许的精确值；不能假设端口 5000，也不能把 token 放入 URL、localStorage、日志或提交。
 
 ### 1.1 为当前工程配置本机 Agent
 
-1. 在 capabilities 中确认 `mcp.grants`。用现有 GUI 身份调用 `GET /api/v1/mcp/status`，按 `projectSessionId` 选择本工程授权。
-2. 由用户选择是否允许编辑，以 `projectSessionId`、`allowEdit` 和 `metadata` 调用 `POST /api/v1/mcp/grants`。支持 `mcp.authoring` 时可单独请求 `allowLibrary`，需要编辑权限。支持 `mcp.local` 时可显式请求 `local`，须提示本机其他进程也可使用所授权限。
+1. 在 capabilities 中确认 `mcp.grants`。用现有 GUI 身份调用 `GET /api/v1/mcp/status`，按 `projectSessionId` 选择本工程授权。用 `port` 初始化端口输入，首次默认为 27643。
+2. 可写工程默认勾选编辑。用户开启时可指定 `port`（1024–65535），端口冲突不静默切换。以 `projectSessionId`、`allowEdit` 和 `metadata` 调用 `POST /api/v1/mcp/grants`。支持 `mcp.authoring` 时可单独请求 `allowLibrary`，需要编辑权限。支持 `mcp.local` 时可显式请求 `local`，须提示本机其他进程也可使用所授权限。
 3. 根据回执 `grant.local` 配置连接。免令牌时只提供 `endpoint`，不发送 Authorization，也不将 `expiresAtUtc` 的最大日期显示为实际到期日。否则将非空 `token` 配为独立 Bearer，撤销、失效或切换宿主时清除。禁止将密钥放入 URL、日志、工程或浏览器持久存储。重新查询 `attached` 确认是否已绑定。
 4. 只有当前工程修订与授权的 `lastEditRevision` 精确相等时，才能把这次变动标为来自该 Agent。无此字段时不要推断来源。
 5. 人工接管前，对可编辑授权调用 `POST /api/v1/mcp/grants/{id}/pause`，传入 `paused: true` 和 `metadata`。用成功响应更新授权列表，并重新读取工程修订。恢复写入时传入 `paused: false` 和新的操作回执。暂停期间仍允许 Agent 读取工程。
@@ -33,8 +33,9 @@
 ### 1.2 审片与批注
 
 1. 确认 `mcp.review`，以 GUI 身份 GET `/api/v1/project-sessions/{id}/collaboration`。按 `roundId` 识别轮次，并为每轮保留独立的 `reviewRevision`。
-2. 有 `film` 时，在上述路径追加 `/media/{artifactId}` 认证读取媒体。按成片帧率记录从零开始的 `frameIndex`，以成片内容区域换算归一化矩形，排除播放器黑边。
-3. 向审片路径 POST `roundId`、`expectedReviewRevision`、`action` 和 `metadata`。用 `draft` 保存完整 `notes` 和可选整体 `feedback`。收到新版本后再用 `submit` 或 `approve` 决定已保存的内容。对齐和重新开启分别用 `align` 和 `reopen`，都要传当前工程的 `expectedRevision`。冲突时保留本地草稿，再读取最新轮次。
+2. 仅在 `attached` 时显示画面批注按钮。若 `activeRoundId` 存在且未暂停，用户需先暂停接管。主动批注时 POST `action=start`，提供新 UUID、`expectedReviewRevision="0"`、当前 `expectedRevision` 与 `metadata`。
+3. 新版 `preview` 与当前修订一致时复用画面预览。历史快照使用 `/previews/{artifactId}/frames/{frameIndex}` 按帧查看。旧轮有 `film` 时，在上述路径追加 `/media/{artifactId}` 认证读取媒体。按成片帧率记录从零开始的 `frameIndex`，以成片内容区域换算归一化矩形，排除播放器黑边。
+4. 向审片路径 POST `roundId`、`expectedReviewRevision`、`action` 和 `metadata`。用 `draft` 保存完整 `notes` 和可选整体 `feedback`。收到新版本后再用 `submit` 或 `approve` 决定已保存的内容。对齐和重新开启分别用 `align` 和 `reopen`，都要传当前工程的 `expectedRevision`。冲突时保留本地草稿，再读取最新轮次。
 
 ## 2. 身份、修订和请求回执
 

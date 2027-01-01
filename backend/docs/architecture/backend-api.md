@@ -1,7 +1,8 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.90.0**（123 个路径、139 个显式方法、809 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.91.0**（124 个路径、140 个显式方法、810 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
 
+- 合同 1.91.0 增加独立监听端口、制作轮状态、画面批注和按需快照取帧。保留旧媒体读取。
 - 合同 1.90.0 增加本机免令牌模式、模板库授权与[工程审片](#32-工程审片)。桌面和浏览器 GUI 通过 `/api/v1` 管理授权，Agent 通过同一后端的独立 `/mcp` 端点连接，见 [§31](#31-本机-mcp-工程授权)。
 - 合同 1.87.0 以 `lyrics.addBranch` 或导入、追加的 `configuredBranch` 目标同步创建分支和显示程序，两者共享角色、语言、时间和动画策略，使用一次历史。
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
@@ -13,7 +14,7 @@
 
 ## 1. 公共传输规则
 
-本节约定适用于 `/api/v1`。独立的 MCP 传输沿用同一监听地址和 Host、Origin 检查，凭证、跨域与请求格式见 [§31](#31-本机-mcp-工程授权)。
+本节约定适用于 `/api/v1`。独立的 MCP 传输在单独的本机端口检查 Host 和 Origin，凭证、跨域与请求格式见 [§31](#31-本机-mcp-工程授权)。
 
 监听只接受显式 loopback 地址，默认 `http://127.0.0.1:0`。客户端使用启动输出 `BACKEND_READY <地址> <hostInstanceId>`（或可信启动器 `WEB_BACKEND_READY`）中的实际地址。JSON 请求使用 `Content-Type: application/json`；普通响应字段为 camelCase，枚举输出 camelCase 字符串，空的可选响应字段省略（[§6.11](#611-四层静态样式读写0830) 样式字体／效果／局部值、[§13](#13-独立模板库0840) 内联前奏及 [§18](#18-ttml-与独立注音时间轴0960合同1270) `document` `branchId` 等明确 required-null 字段除外）；完整 `validation-result`／`export-result`／`analysis-result` 为登记的原始 JSON 字节，可能保留显式 `null`。**不是所有 DTO 都有 `protocolVersion`**，以各响应字段为准。日期是 ISO 8601 `DateTimeOffset`；截止时间用服务公布的 `serverTimeUtc` 计算。
 
@@ -97,7 +98,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.90.0** 共 **123 个路径、139 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。本文按功能列出 `/api/v1` 下的接口。
+当前合同 **1.91.0** 共 **124 个路径、140 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。本文按功能列出 `/api/v1` 下的接口。
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
@@ -1175,7 +1176,9 @@ SDK2 作者可在纯函数中读取固定 `SceneCatalog` 中的 `SourceNode`、`
 | `POST /api/v1/mcp/grants/{id}/pause` | `McpPauseRequest`，必填布尔值 `paused` 和 §1.2 的 `metadata` | 200 `McpStatusResponse`，返回设置后的授权列表 |
 | `DELETE /api/v1/mcp/grants/{id}` | 路径中的 `id` 为 `grantId`，无正文 | 200 `McpStatusResponse`，返回撤销后的列表。重复撤销、目标不存在或归属其他客户端时均不改变授权 |
 
-两种响应均含 `protocolVersion: "1"`。摘要 `McpGrantDto` 只含 `grantId`、`projectSessionId`、`allowEdit`、`attached`、`expiresAtUtc`、`checkpointCount`、`paused`、`local`、`allowLibrary` 和可选的 `lastEditRevision`、`endpoint`。只有签发响应返回凭证。创建回执可按 §1.2 重试，重放旧回执不会恢复已失效的授权。GUI 用状态查询确认当前授权和绑定情况。
+创建可传整数 `port`（1024–65535）。初始默认 27643，省略时使用已记忆的端口。端口冲突返回 409，字段 `port`，不得静默切换。`McpStatusResponse.port` 返回活动或上次保存的端口。GUI 与 MCP 分别监听，只有 MCP 端口提供 `/mcp`。
+
+两种响应均含 `protocolVersion: "1"`。摘要 `McpGrantDto` 只含 `grantId`、`projectSessionId`、`allowEdit`、`attached`、`expiresAtUtc`、`checkpointCount`、`paused`、`local`、`allowLibrary` 和可选的 `lastEditRevision`、`endpoint`、`activeRoundId`（当前 Agent 制作轮，暂停时仍可能存在）。只有签发响应返回凭证。创建回执可按 §1.2 重试，重放旧回执不会恢复已失效的授权。GUI 用状态查询确认当前授权和绑定情况。
 
 工程不可见时创建返回 404。只读工程申请编辑授权返回 403 `readOnlySession`。每个工程会话最多一份有效编辑授权，重复申请返回 409 `sessionConflict`。每客户端最多同时保有 8 份有效授权，超限返回 429 `resourceQuotaExceeded`。
 
@@ -1202,11 +1205,12 @@ Agent 先调用 `mako_attach` 取得当前授权的 `bindingId` 和工程修订�
 
 ## 32. 工程审片
 
-### 32.1 查看轮次与成片
+### 32.1 查看轮次与快照
 
 能力 `mcp.review` 下的接口均按 §1.1 使用 GUI 身份和工程会话归属检查，拒绝查询参数。独立 MCP 凭证或本机免令牌授权不授予这些接口的访问权。
 
-- `GET /api/v1/project-sessions/{id}/collaboration` 返回 200 `CollaborationResponse`，包含工程会话、当前工程修订和 `rounds`。每轮记录 `roundId`、成片来源 `projectRevision`、独立的 `reviewRevision`、摘要、批注 `notes` 和回复 `replies`。状态可为 `rendering`、`failed`、`pending`、`submitted`、`approved`。媒体地址使用 `film.artifactId`，不能从轮次 ID 推算。
+- `GET /api/v1/project-sessions/{id}/collaboration` 返回 200 `CollaborationResponse`，含当前工程修订及从新到旧的 `rounds`。每轮包含轮次标识、工程与审片修订、状态、意见和回复。新轮使用 `preview`（不可变快照 ID、源指纹、画布、帧率、帧数、时长及音轨标志）。兼容记录可带 `film`。两者互斥。提交只需保存工程输入与资源，无需先完成视频编码。
+- `GET /api/v1/project-sessions/{id}/collaboration/previews/{artifactId}/frames/{frameIndex}` 仅按本工程轮次取帧。成功返回 200 `image/png`，不携带 GUI 令牌到媒体 URL。当前修订可直接使用画面预览流。
 - `GET /api/v1/project-sessions/{id}/collaboration/media/{artifactId}` 按工程读取指定成片。完整读取为 200，单段 Range 为 206，媒体类型为 `video/mp4` 或 `video/webm`。非法或多段 Range 返回 416，无正文。此路径只发布 GET。成片描述中的 `durationUs` 和 `sizeBytes` 是十进制字符串。
 
 ### 32.2 批注和决策
@@ -1215,12 +1219,13 @@ Agent 先调用 `mako_attach` 取得当前授权的 `bindingId` 和工程修订�
 
 | 操作 | 业务字段和行为 |
 | --- | --- |
+| `start` | 以 UUID 格式的新 `roundId`、`expectedReviewRevision="0"` 和当前 `expectedRevision` 发起画面批注。制作中应先暂停接管。不得覆盖未提交的意见 |
 | `draft` | 全量替换 `notes` 并保存可选 `feedback`。空数组清除批注。整体反馈最多 4000 字符 |
 | `submit` / `approve` | 提交意见或批准已保存的草稿，无额外业务字段 |
 | `align` / `reopen` | 对齐到当前工程修订或重新开启已批准的轮次。必须提供当前工程的 `expectedRevision` |
 
-每轮最多 100 条批注。每条包含 1～96 字符的 `annotationId`、1～2000 字符的 `text`、`intent`（`change` 或 `approve`）与 `scope`（`project`、`line`、`region` 或 `application`）。工程内目标 ID 每项 1～256 字符。行级批注需要 `branchId` 和 `lineId`，这两个字段总是成对出现。应用级批注需要 `applicationId`，给出 `recipeId` 时也必须给出 `applicationId`。
+每轮最多 100 条批注。每条包含 1～96 字符的 `annotationId`、1～2000 字符的 `text`、`intent`（`change` 或 `approve`）与 `scope`（`project`、`line`、`region` 或 `application`）。工程内目标 ID 每项 1～256 字符。行级批注需要 `branchId` 和 `lineId`，这两个字段总是成对出现。提供 `tokenId` 时也需要这一对 ID。可附带 `nodeId`、`clipId` 辅助定位。应用级批注需要 `applicationId`，给出 `recipeId` 时也必须给出 `applicationId`。
 
-区域批注必须有 `region`。提供矩形时必须给出 `frameIndex`，也可以仅定位到某帧。帧号范围是 `0 <= frameIndex < film.frameCount`。矩形按成片归一化，`x`、`y` 非负，`width`、`height` 大于零，右边界和下边界均不超过 1。
+区域批注必须有 `region`。提供矩形时必须给出 `frameIndex`，也可以仅定位到某帧。帧号以零为起点，小于对应的 `preview.frameCount` 或 `film.frameCount`。矩形按有效画面归一化，`x`、`y` 非负，`width`、`height` 大于零，右边界和下边界均不超过 1。
 
 非法输入返回 400，身份门禁失败返回 401 或 403，目标不存在返回 404，修订过时或操作与当前状态冲突返回 409。

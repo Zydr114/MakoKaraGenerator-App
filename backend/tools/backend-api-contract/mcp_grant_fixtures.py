@@ -11,12 +11,15 @@ def fixtures():
                  local=False, allowLibrary=False)
     receipt = dict(grant=grant, token="synthetic-example", endpoint="http://127.0.0.1:12345/mcp", protocolVersion="1")
     local = dict(grant, local=True, endpoint=receipt["endpoint"], expiresAtUtc="9999-12-31T23:59:59.9999999+00:00")
-    status = dict(grants=[dict(grant, attached=True)], protocolVersion="1")
+    status = dict(port=12345, grants=[dict(grant, attached=True)], protocolVersion="1")
     pause = dict(paused=True, metadata=metadata)
-    edited = dict(grant, allowEdit=True, attached=True, checkpointCount=1, paused=True, lastEditRevision="7")
+    edited = dict(grant, allowEdit=True, attached=True, checkpointCount=1, paused=True, activeRoundId="r1", lastEditRevision="7")
     return [
         dict(name=PREFIX + name, schema=schema, value=value, valid=valid)
         for name, schema, value, valid in (
+            ("custom-port", "McpCreateGrantRequest", dict(create, port=27643), True),
+            ("bad-port", "McpCreateGrantRequest", dict(create, port=1023), False),
+            ("large-port", "McpCreateGrantRequest", dict(create, port=65536), False),
             ("read-only", "McpCreateGrantRequest", create, True),
             ("edit", "McpCreateGrantRequest", dict(create, allowEdit=True), True),
             ("local-library", "McpCreateGrantRequest", dict(create, local=True, allowEdit=True, allowLibrary=True), True),

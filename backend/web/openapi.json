@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.90.0",
-    "description": "冻结合同1.90.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.91.0",
+    "description": "冻结合同1.91.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.127.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "efde1341f3a314c4bd4cb69f25db871799f809dd",
+  "x-source-baseline": "73128525ca24878afba0f4e2d92ca5b92f78e4de",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -5062,7 +5062,7 @@
     "/api/v1/mcp/grants": {
       "post": {
         "operationId": "createMcpGrant",
-        "summary": "为当前客户端已打开的工程签发独立的 MCP 凭证",
+        "summary": "在本机独立端口为当前工程开启 MCP 授权",
         "tags": [
           "section-31"
         ],
@@ -6644,7 +6644,7 @@
       },
       "post": {
         "operationId": "changeReview",
-        "summary": "保存审片草稿、提交意见、批准、对齐或重新开启审片",
+        "summary": "发起画面批注、保存草稿、提交意见、批准、对齐或重新开启审片",
         "tags": [
           "section-32"
         ],
@@ -6709,7 +6709,7 @@
     "/api/v1/project-sessions/{id}/collaboration/media/{artifactId}": {
       "get": {
         "operationId": "reviewMedia",
-        "summary": "认证读取指定审片成片或单段字节",
+        "summary": "认证读取旧版审片视频或单段字节",
         "tags": [
           "section-32"
         ],
@@ -6803,6 +6803,83 @@
                 }
               },
               "video/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "x-receipt-location": "none",
+        "x-capability": "mcp.review",
+        "x-query-validation": {
+          "rejectUnknown": true,
+          "rejectDuplicates": true,
+          "required": []
+        }
+      }
+    },
+    "/api/v1/project-sessions/{id}/collaboration/previews/{artifactId}/frames/{frameIndex}": {
+      "get": {
+        "operationId": "reviewFrame",
+        "summary": "从受权轮次快照按需渲染指定帧",
+        "tags": [
+          "section-32"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §32。",
+        "x-behavior-section": "32",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "name": "frameIndex",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "从 0 开始，小于快照的 frameCount。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "指定轮次的单帧预览。",
+            "content": {
+              "image/png": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -26324,6 +26401,22 @@
           "allowLibrary": {
             "type": "boolean",
             "default": false
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "minimum": 1024,
+            "maximum": 65535,
+            "description": "本机独立端口。省略时使用已保存值，初始值 27643。"
           }
         },
         "required": [
@@ -26458,6 +26551,10 @@
             "type": "string",
             "format": "uri",
             "minLength": 1
+          },
+          "activeRoundId": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -26543,11 +26640,18 @@
           "protocolVersion": {
             "type": "string",
             "const": "1"
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1024,
+            "maximum": 65535
           }
         },
         "required": [
           "grants",
-          "protocolVersion"
+          "protocolVersion",
+          "port"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpStatusResponse",
         "additionalProperties": false
@@ -37759,6 +37863,7 @@
           "action": {
             "type": "string",
             "enum": [
+              "start",
               "draft",
               "submit",
               "approve",
@@ -37817,6 +37922,31 @@
         "additionalProperties": false,
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ReviewChangeRequest",
         "oneOf": [
+          {
+            "required": [
+              "expectedRevision"
+            ],
+            "properties": {
+              "action": {
+                "const": "start"
+              },
+              "roundId": {
+                "format": "uuid"
+              },
+              "expectedRevision": {
+                "type": "string"
+              },
+              "expectedReviewRevision": {
+                "const": "0"
+              },
+              "notes": {
+                "type": "null"
+              },
+              "feedback": {
+                "type": "null"
+              }
+            }
+          },
           {
             "required": [
               "notes"
@@ -38018,6 +38148,24 @@
             "minLength": 1,
             "maxLength": 256,
             "pattern": "\\S"
+          },
+          "nodeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "\\S"
+          },
+          "tokenId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "\\S"
+          },
+          "clipId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "\\S"
           }
         },
         "required": [
@@ -38178,6 +38326,38 @@
           {
             "if": {
               "required": [
+                "tokenId"
+              ],
+              "properties": {
+                "tokenId": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "branchId",
+                "lineId"
+              ],
+              "properties": {
+                "branchId": {
+                  "not": {
+                    "type": "null"
+                  }
+                },
+                "lineId": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
                 "recipeId"
               ],
               "properties": {
@@ -38298,6 +38478,45 @@
             ]
           },
           "recipeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tokenId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clipId": {
             "anyOf": [
               {
                 "type": "string",
@@ -38470,6 +38689,38 @@
           {
             "if": {
               "required": [
+                "tokenId"
+              ],
+              "properties": {
+                "tokenId": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "branchId",
+                "lineId"
+              ],
+              "properties": {
+                "branchId": {
+                  "not": {
+                    "type": "null"
+                  }
+                },
+                "lineId": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
                 "recipeId"
               ],
               "properties": {
@@ -38494,6 +38745,69 @@
             }
           }
         ]
+      },
+      "ReviewPreviewDto": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "fpsNumerator": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "fpsDenominator": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "frameCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "durationUs": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "x-int64-string": true,
+            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
+          },
+          "sourceSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "hasAudio": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "artifactId",
+          "width",
+          "height",
+          "fpsNumerator",
+          "fpsDenominator",
+          "frameCount",
+          "durationUs",
+          "sourceSha256",
+          "hasAudio"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ReviewPreviewDto"
       },
       "ReviewRegionDto": {
         "type": "object",
@@ -38658,6 +38972,9 @@
           },
           "evidence": {
             "type": "string"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/ReviewPreviewDto"
           }
         },
         "required": [
@@ -38670,7 +38987,13 @@
           "notes",
           "replies"
         ],
-        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ReviewRoundDto"
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.ReviewRoundDto",
+        "not": {
+          "required": [
+            "film",
+            "preview"
+          ]
+        }
       },
       "RubyGroupTargetDto": {
         "type": "object",

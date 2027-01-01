@@ -20,6 +20,9 @@ export interface ReviewNoteDto {
   lineId?: string;
   applicationId?: string;
   recipeId?: string;
+  nodeId?: string;
+  tokenId?: string;
+  clipId?: string;
 }
 
 export interface ReviewReplyDto {
@@ -42,6 +45,18 @@ export interface ReviewFilmDto {
   hasAudio: boolean;
 }
 
+export interface ReviewPreviewDto {
+  artifactId: string;
+  width: number;
+  height: number;
+  fpsNumerator: number;
+  fpsDenominator: number;
+  frameCount: number;
+  durationUs: Micros;
+  sourceSha256: string;
+  hasAudio: boolean;
+}
+
 export interface ReviewRoundDto {
   roundId: string;
   projectRevision: Revision;
@@ -52,6 +67,7 @@ export interface ReviewRoundDto {
   notes: ReviewNoteDto[];
   replies: ReviewReplyDto[];
   film?: ReviewFilmDto;
+  preview?: ReviewPreviewDto;
   parentRoundId?: string;
   feedback?: string;
   error?: string;
@@ -74,7 +90,7 @@ export type ReviewNoteDtoInput = {
 export interface ReviewChangeRequest {
   roundId: string;
   expectedReviewRevision: Revision;
-  action: 'draft' | 'submit' | 'approve' | 'align' | 'reopen';
+  action: 'start' | 'draft' | 'submit' | 'approve' | 'align' | 'reopen';
   metadata: RequestMetadata;
   notes?: ReviewNoteDtoInput[] | null;
   feedback?: string | null;

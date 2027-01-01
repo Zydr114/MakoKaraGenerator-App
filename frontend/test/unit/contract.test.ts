@@ -115,7 +115,7 @@ describe('冻结合同', () => {
   });
 });
 
-describe('MCP 工程授权合同（1.90.0）', () => {
+describe('MCP 工程授权合同（1.91.0）', () => {
   const grant: McpGrantDto = {
     grantId: 'grant-example', projectSessionId: 'project-example', allowEdit: false, attached: false,
     expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0, paused: false, local: false, allowLibrary: false,
@@ -131,7 +131,7 @@ describe('MCP 工程授权合同（1.90.0）', () => {
       requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/McpCreateGrantRequest' } } } },
     });
     expect(contract.validateNamed('McpCreateGrantRequest', request)).toEqual([]);
-    for (const invalid of [{ allowEdit: null }, { metadata: null }, { projectSessionId: '' }, { ownerClientId: 'other' }]) {
+    for (const invalid of [{ port: 1 }, { port: 65536 }, { port: 1234.5 }, { allowEdit: null }, { metadata: null }, { projectSessionId: '' }, { ownerClientId: 'other' }]) {
       expect(contract.validateNamed('McpCreateGrantRequest', { ...request, ...invalid })).not.toEqual([]);
     }
   });
@@ -148,7 +148,7 @@ describe('MCP 工程授权合同（1.90.0）', () => {
     for (const paused of [true, false]) {
       expect(contract.validateNamed('McpPauseRequest', { ...request, paused })).toEqual([]);
       const status: McpStatusResponse = {
-        grants: [{ ...grant, allowEdit: true, attached: true, paused, lastEditRevision: revision('7') }], protocolVersion: '1',
+        port: 27643, grants: [{ ...grant, allowEdit: true, attached: true, paused, lastEditRevision: revision('7') }], protocolVersion: '1',
       };
       expect(contract.validateResponse('POST', path, 200, status)?.issues).toEqual([]);
     }
@@ -181,7 +181,7 @@ describe('MCP 工程授权合同（1.90.0）', () => {
       grant, token: 'synthetic-example', endpoint: 'http://127.0.0.1:12345/mcp', protocolVersion: '1',
     };
     expect(contract.validateResponse('POST', '/api/v1/mcp/grants', 201, receipt)?.issues).toEqual([]);
-    const status: McpStatusResponse = { grants: [{ ...grant, attached: true }], protocolVersion: '1' };
+    const status: McpStatusResponse = { port: 27643, grants: [{ ...grant, attached: true }], protocolVersion: '1' };
     for (const [method, path] of [['GET', '/api/v1/mcp/status'], ['DELETE', '/api/v1/mcp/grants/grant-example']] as const) {
       const op = contract.findOperation(method, path)?.operation;
       expect(op).toMatchObject({ 'x-capability': 'mcp.grants', 'x-receipt-location': 'none' });
@@ -195,7 +195,7 @@ describe('MCP 工程授权合同（1.90.0）', () => {
   });
 });
 
-describe('工程审片合同（1.90.0）', () => {
+describe('工程审片合同（1.91.0）', () => {
   const path = '/api/v1/project-sessions/p1/collaboration';
   const note: ReviewNoteDto = {
     annotationId: 'n1', intent: 'change', scope: 'region', frameIndex: 0, text: '向上移动字幕。',
@@ -205,6 +205,21 @@ describe('工程审片合同（1.90.0）', () => {
     roundId: 'round', expectedReviewRevision: revision('2'), action: 'draft', notes: [note],
     metadata: { requestId: 'review-draft', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
   };
+
+  it('主动批注限定新轮次和当前工程修订，历史画面只按快照与帧号读取', () => {
+    const start: ReviewChangeRequest = {
+      roundId: 'c01a4bc3-40d6-4211-a0d9-740b0fb34c88', expectedReviewRevision: revision('0'),
+      expectedRevision: revision('4'), action: 'start', metadata: request.metadata,
+    };
+    expect(contract.validateNamed('ReviewChangeRequest', start)).toEqual([]);
+    expect(contract.validateNamed('ReviewChangeRequest', { ...start, expectedReviewRevision: '3' })).not.toEqual([]);
+    expect(contract.validateNamed('ReviewNoteDtoInput', { ...note, tokenId: 'orphan' })).not.toEqual([]);
+    const frame = path + '/previews/snapshot/frames/42';
+    expect(contract.findOperation('GET', frame)?.operation).toMatchObject({
+      'x-capability': 'mcp.review', responses: { '200': { content: { 'image/png': { schema: { format: 'binary' } } } } },
+    });
+    expect(contract.findOperation('POST', frame)).toBeNull();
+  });
 
   it('保存带帧号的归一化框选，提交时不能把未保存的新草稿一同发出', () => {
     expect(contract.findOperation('POST', path)?.operation).toMatchObject({

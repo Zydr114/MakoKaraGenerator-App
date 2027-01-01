@@ -22,8 +22,8 @@ def _grants(schemas):
     grant = schemas["McpGrantDto"]
     fields = grant["properties"]
     if set(fields) != {"grantId", "projectSessionId", "allowEdit", "attached", "expiresAtUtc", "checkpointCount",
-                       "paused", "lastEditRevision", "local", "allowLibrary", "endpoint"} or (
-            set(schemas["McpStatusResponse"]["properties"]) != {"grants", "protocolVersion"}):
+                       "paused", "lastEditRevision", "local", "allowLibrary", "endpoint", "activeRoundId"} or (
+            set(schemas["McpStatusResponse"]["properties"]) != {"grants", "protocolVersion", "port"}):
         raise ValueError("Unreviewed MCP grant status fields")
     for name in ("McpGrantDto", "McpStatusResponse", "McpCreateGrantResponse"):
         schemas[name]["additionalProperties"] = False
@@ -33,6 +33,10 @@ def _grants(schemas):
             "if": {"required": ["allowLibrary"], "properties": {"allowLibrary": {"const": True}}},
             "then": {"properties": {"allowEdit": {"const": True}}},
         }]
+    fields["activeRoundId"].update(minLength=1)
+    schemas["McpStatusResponse"]["properties"]["port"].update(minimum=1024, maximum=65535)
+    schemas["McpCreateGrantRequest"]["properties"]["port"].update(
+        minimum=1024, maximum=65535, description="本机独立端口。省略时使用已保存值，初始值 27643。")
     fields["grantId"].update(minLength=1)
     fields["checkpointCount"].update(minimum=0)
     fields["paused"]["description"] = "仅暂停写入，不断开已绑定的 Agent。"
@@ -59,7 +63,7 @@ def _review_note(note, region):
     fields["text"].update(minLength=1, maxLength=2000, pattern=r"\S")
     fields["intent"]["enum"] = ["change", "approve"]
     fields["scope"]["enum"] = ["project", "line", "region", "application"]
-    for name in ("branchId", "lineId", "applicationId", "recipeId", "frameIndex"):
+    for name in ("branchId", "lineId", "applicationId", "recipeId", "tokenId", "nodeId", "clipId", "frameIndex"):
         field = fields[name]
         if "anyOf" in field:
             field = field["anyOf"][0]
@@ -74,6 +78,7 @@ def _review_note(note, region):
         {"if": _has("region"), "then": _has("frameIndex")},
         {"if": _has("lineId"), "then": _has("branchId")},
         {"if": _has("branchId"), "then": _has("lineId")},
+        {"if": _has("tokenId"), "then": _has("branchId", "lineId")},
         {"if": _has("recipeId"), "then": _has("applicationId")},
     ]
 
@@ -86,6 +91,9 @@ def configure_collaboration(schemas):
     film["mimeType"]["enum"] = FILM_MIMES
     for name in ("width", "height", "fpsNumerator", "fpsDenominator", "frameCount"):
         film[name]["minimum"] = 1
+        schemas["ReviewPreviewDto"]["properties"][name]["minimum"] = 1
+    schemas["ReviewPreviewDto"]["properties"]["sourceSha256"].update(pattern="^[a-fA-F0-9]{64}$")
+    schemas["ReviewRoundDto"]["not"] = {"required": ["film", "preview"]}
     review = schemas["ReviewRoundDto"]["properties"]
     review["state"]["enum"] = ["rendering", "failed", "pending", "submitted", "approved"]
     review["notes"]["maxItems"] = 100
@@ -93,12 +101,15 @@ def configure_collaboration(schemas):
 
     request = schemas["ReviewChangeRequest"]
     fields = request["properties"]
-    fields["action"]["enum"] = ["draft", "submit", "approve", "align", "reopen"]
+    fields["action"]["enum"] = ["start", "draft", "submit", "approve", "align", "reopen"]
     fields["roundId"].update(minLength=1, pattern=r"\S")
     fields["notes"]["anyOf"][0]["maxItems"] = 100
     fields["feedback"]["anyOf"][0]["maxLength"] = 4000
     no_draft = {"notes": {"type": "null"}, "feedback": {"type": "null"}}
     request["oneOf"] = [
+        {"required": ["expectedRevision"], "properties": {"action": {"const": "start"},
+          "roundId": {"format": "uuid"}, "expectedRevision": {"type": "string"},
+          "expectedReviewRevision": {"const": "0"}, **no_draft}},
         {"required": ["notes"], "properties": {"action": {"const": "draft"}, "notes": {"type": "array"},
                                                "expectedRevision": {"type": "null"}}},
         {"properties": {"action": {"enum": ["submit", "approve"]}, "expectedRevision": {"type": "null"}, **no_draft}},

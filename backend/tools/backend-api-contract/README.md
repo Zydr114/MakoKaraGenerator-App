@@ -1,9 +1,9 @@
 # 冻结 API 合同生成与校验
 
-当前工具目标为 **合同 1.90.0／产品 0.127.0／HTTP 协议 1**（2027-01-01）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
+当前工具目标为 **合同 1.91.0／产品 0.127.0／HTTP 协议 1**（2027-01-01）。源码基线与冻结产物见 [backend/web](../../web/api-index.md)。
 
 - `mcp.grants` 包含签发、列举、暂停或恢复写入、撤销。授权摘要的 `lastEditRevision` 使用非负十进制字符串。独立的 `/mcp` 使用 MCP 协议，不属于 `/api/v1`。授权列表及嵌套摘要字段均受严格检查，防止泄露签发凭证。`mcp.local` 和 `mcp.authoring` 标明本机免令牌连接与模板库授权能力。正反例见 `mcp_grant_fixtures.py`。
-- `mcp.review` 提供工程审片读写与单段媒体读取。`mcp_collaboration_schema.py` 核对授权模式、批注目标、操作字段和成片类型，正反例见 `mcp_review_fixtures.py`。
+- `mcp.review` 提供画面批注读写、快照按帧预览与旧媒体读取。`mcp_collaboration_schema.py` 核对端口、授权模式、批注目标、操作字段和成片类型，正反例见 `mcp_review_fixtures.py`。
 
 - 工程 Schema v43 支持按歌词 Token 写入和恢复字体族、字号，模板使用相同属性范围。
 - 工程 Schema v42 统一文本块节点和手动外观。新建文本块支持原子绑定内置模板，编排读取预设样式、节点继承基线以及稀疏的行内覆写。`text_block_schema.py` 审阅字段、时间、静态外观及两条写入命令。`editing_completion_fixtures.py` 包含正反例。

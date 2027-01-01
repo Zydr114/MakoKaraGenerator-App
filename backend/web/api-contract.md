@@ -1,5 +1,11 @@
 # 前后端 API 执行合同
 
+## 1.91.0 本机固定端口与画面批注
+
+GUI 通过 `POST /api/v1/mcp/grants` 的可选 `port` 指定本机监听端口。初始为 27643，允许 1024–65535。成功后使用实际返回的 `endpoint`。授权状态返回 `port` 和各授权可选的 `activeRoundId`。端口冲突时需明确改选。
+
+`POST /api/v1/project-sessions/{id}/collaboration` 增加 `start`。新轮的 `preview` 固定工程输入，不依赖视频导出。通过 `GET /api/v1/project-sessions/{id}/collaboration/previews/{artifactId}/frames/{frameIndex}` 按需取得 PNG。旧 `film` 仍支持原有读取。批注可额外绑定词元、节点或片段，见[行为 §32](../docs/architecture/backend-api.md#32-工程审片)。
+
 ## 1.90.0 本机免令牌连接、模板库授权与工程审片
 
 创建授权可选 `local` 与 `allowLibrary`，均默认 false。仅显式开启 `local` 时，授权摘要包含 `endpoint`，创建回执的 `token` 为 `""`，Agent 省略 Authorization。每个后端实例仅允许一个免令牌授权，任何能访问该本机端点的进程都可能使用此授权。已有 Bearer 模式保持可用。模板库与效果包权限要求同时启用 `allowEdit`。GUI 的 HTTP 身份验证保持不变。

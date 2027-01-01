@@ -1,10 +1,10 @@
 # 冻结 API 清单
 
-合同 **1.90.0** · HTTP **1** · 产品 **0.127.0** · 基线 `efde1341f3a314c4bd4cb69f25db871799f809dd` · 2027-01-01。
+合同 **1.91.0** · HTTP **1** · 产品 **0.127.0** · 基线 `73128525ca24878afba0f4e2d92ca5b92f78e4de` · 2027-01-01。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
-共 **123 个路径、139 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
+共 **124 个路径、140 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
 
 | 方法 | 路径 | 认证 | 请求 | 成功响应 | 行为源章节 |
 |---|---|---|---|---|---|
@@ -20,6 +20,7 @@
 | GET | `/api/v1/project-sessions/{id}/collaboration` | access + clientId | - | 200 · CollaborationResponse | §32 |
 | POST | `/api/v1/project-sessions/{id}/collaboration` | access + clientId | ReviewChangeRequest | 200 · CollaborationResponse | §32 |
 | GET | `/api/v1/project-sessions/{id}/collaboration/media/{artifactId}` | access + clientId | - | 200 · reviewFilm<br>206 · reviewFilm | §32 |
+| GET | `/api/v1/project-sessions/{id}/collaboration/previews/{artifactId}/frames/{frameIndex}` | access + clientId | - | 200 · reviewPng | §32 |
 | GET | `/api/v1/events` | access + clientId | - | 200 · sse | §4 |
 | POST | `/api/v1/assets` | access + clientId | upload | 201 · AssetResponse | §5 |
 | GET | `/api/v1/fonts` | access + clientId | - | 200 · FontListResponse | §6.12 |

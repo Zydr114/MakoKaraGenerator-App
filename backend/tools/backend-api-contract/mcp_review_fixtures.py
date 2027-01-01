@@ -16,10 +16,22 @@ def fixtures():
     review = dict(roundId="round-one", projectRevision="7", reviewRevision="1", state="submitted",
                   summary="调整主歌版式", createdAtUtc="2027-01-01T00:00:00Z", notes=[note, line, app],
                   replies=[dict(annotationId="n1", text="已上移。", evidence="检查第 12 帧。")], film=film)
+    snapshot = {k: v for k, v in film.items() if k not in {"sizeBytes", "sha256", "mimeType"}}
+    snapshot.update(artifactId="preview-one", sourceSha256="b" * 64)
+    current = {k: v for k, v in review.items() if k != "film"}
+    current.update(preview=snapshot)
+    start = dict(base, action="start", roundId="c01a4bc3-40d6-4211-a0d9-740b0fb34c88",
+                 expectedReviewRevision="0", expectedRevision="7")
     status = dict(projectSessionId="project-example", projectRevision="8", rounds=[review], protocolVersion="1")
     return [
         dict(name=PREFIX + name, schema=schema, value=value, valid=valid)
         for name, schema, value, valid in (
+            ("start", "ReviewChangeRequest", start, True),
+            ("bad-start", "ReviewChangeRequest", dict(start, expectedReviewRevision="1"), False),
+            ("snapshot", "ReviewRoundDto", current, True),
+            ("both-media", "ReviewRoundDto", dict(current, film=film), False),
+            ("token", "ReviewNoteDtoInput", dict(line, tokenId="t1"), True),
+            ("orphan-token", "ReviewNoteDtoInput", dict(note, tokenId="t1"), False),
             ("rounds", "CollaborationResponse", status, True),
             ("bad-state", "ReviewRoundDto", dict(review, state="unfinished"), False),
             ("bad-mime", "ReviewFilmDto", dict(film, mimeType="image/png"), False),

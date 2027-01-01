@@ -1221,7 +1221,7 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       })).data,
 
     createGrant: async (projectSessionId: string, allowEdit: boolean,
-      options?: Pick<McpCreateGrantRequest, 'local' | 'allowLibrary'>): Promise<McpCreateGrantResponse> => {
+      options?: Pick<McpCreateGrantRequest, 'local' | 'allowLibrary' | 'port'>): Promise<McpCreateGrantResponse> => {
       const receipt = this.requireConn().receipts.create('mcp-grant');
       const json: McpCreateGrantRequest = { ...options, projectSessionId, allowEdit, metadata: toMetadata(receipt) };
       return (await this.send<McpCreateGrantResponse>({
@@ -1258,6 +1258,10 @@ export class MakoClient extends Emitter<MakoClientEvents> {
         json, auth: 'access', label: 'collaboration.change',
       }, receipt)).data;
     },
+    frame: (sessionId: string, artifactId: string, frameIndex: number, signal?: AbortSignal) =>
+      fetchBinary(this.sender,
+        `/api/v1/project-sessions/${enc(sessionId)}/collaboration/previews/${enc(artifactId)}/frames/${frameIndex}`,
+        signal ? { signal } : {}),
     media: (sessionId: string, artifactId: string, options?: FetchBinaryOptions) =>
       fetchBinary(this.sender, `/api/v1/project-sessions/${enc(sessionId)}/collaboration/media/${enc(artifactId)}`, options),
   };

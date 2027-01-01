@@ -15,10 +15,12 @@ export interface McpGrantDto {
   local: boolean;
   allowLibrary: boolean;
   endpoint?: string;
+  activeRoundId?: string;
 }
 
 export interface McpStatusResponse {
   grants: McpGrantDto[];
+  port: number;
   protocolVersion: '1';
 }
 
@@ -28,6 +30,7 @@ export interface McpCreateGrantRequest {
   metadata: RequestMetadata;
   local?: boolean;
   allowLibrary?: boolean;
+  port?: number | null;
 }
 
 export interface McpPauseRequest {

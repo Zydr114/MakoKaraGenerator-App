@@ -35,8 +35,8 @@ from template_library_schema import extend_template_library_schemas, query_param
 from mcp_collaboration_schema import configure_collaboration, review_media_response
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.90.0"
-BASELINE = "efde1341f3a314c4bd4cb69f25db871799f809dd"
+CONTRACT = "1.91.0"
+BASELINE = "73128525ca24878afba0f4e2d92ca5b92f78e4de"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2027-01-01"
 BEHAVIOR = "docs/architecture/backend-api.md"
@@ -52,12 +52,13 @@ POST|/api/v1/clients|registerClient|ClientRegistrationRequest|ClientRegistration
 POST|/api/v1/clients/{id}/heartbeat|heartbeatClient|-|ClientHeartbeatResponse|200|3|延长当前访问令牌与租约
 GET|/api/v1/clients/{id}/state|clientState|-|ClientStateResponse|200|3|读取工程任务摘要与事件游标
 GET|/api/v1/mcp/status|mcpStatus|-|McpStatusResponse|200|31|读取当前客户端管理的工程授权摘要
-POST|/api/v1/mcp/grants|createMcpGrant|McpCreateGrantRequest|McpCreateGrantResponse|201|31|为当前客户端已打开的工程签发独立的 MCP 凭证
+POST|/api/v1/mcp/grants|createMcpGrant|McpCreateGrantRequest|McpCreateGrantResponse|201|31|在本机独立端口为当前工程开启 MCP 授权
 POST|/api/v1/mcp/grants/{id}/pause|pauseMcpGrant|McpPauseRequest|McpStatusResponse|200|31|暂停或恢复当前授权的 Agent 写入，保留绑定和读取权限
 DELETE|/api/v1/mcp/grants/{id}|revokeMcpGrant|-|McpStatusResponse|200|31|撤销本人已签发的工程授权并返回剩余授权
 GET|/api/v1/project-sessions/{id}/collaboration|collaboration|-|CollaborationResponse|200|32|读取本工程审片轮次、批注和回复
-POST|/api/v1/project-sessions/{id}/collaboration|changeReview|ReviewChangeRequest|CollaborationResponse|200|32|保存审片草稿、提交意见、批准、对齐或重新开启审片
-GET|/api/v1/project-sessions/{id}/collaboration/media/{artifactId}|reviewMedia|-|reviewFilm|200|32|认证读取指定审片成片或单段字节
+POST|/api/v1/project-sessions/{id}/collaboration|changeReview|ReviewChangeRequest|CollaborationResponse|200|32|发起画面批注、保存草稿、提交意见、批准、对齐或重新开启审片
+GET|/api/v1/project-sessions/{id}/collaboration/media/{artifactId}|reviewMedia|-|reviewFilm|200|32|认证读取旧版审片视频或单段字节
+GET|/api/v1/project-sessions/{id}/collaboration/previews/{artifactId}/frames/{frameIndex}|reviewFrame|-|reviewPng|200|32|从受权轮次快照按需渲染指定帧
 GET|/api/v1/events|events|-|sse|200|4|订阅有界事件流
 POST|/api/v1/assets|uploadAsset|upload|AssetResponse|201|5|上传恰好一个固定资源
 GET|/api/v1/fonts|fonts|-|FontListResponse|200|6.12|读取实际Worker字体环境目录
@@ -284,6 +285,11 @@ def generate(metadata):
               "x-behavior-section": item["section"], "parameters": [], "responses": {"default": copy.deepcopy(error_response)}}
         for path_parameter in re.findall(r"\{([^{}]+)\}", path):
             parameter_schema = {"type": "string", "minLength": 1}
+            if path_parameter == "frameIndex":
+                op["parameters"].append({"name": path_parameter, "in": "path", "required": True,
+                                         "schema": {"type": "integer", "format": "int32", "minimum": 0},
+                                         "description": "从 0 开始，小于快照的 frameCount。"})
+                continue
             if path.startswith("/api/v1/drafts/") and path_parameter == "id":
                 parameter_schema["pattern"] = r"^draft-[0-9a-f]{32}$"
             op["parameters"].append({"name": path_parameter, "in": "path", "required": True, "schema": parameter_schema, "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"})
@@ -410,6 +416,9 @@ def generate(metadata):
                     "X-Mako-Time-Us": {"schema": {"type": "integer", "format": "int64", "minimum": 0}}},
                 "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}
             op["responses"]["204"] = {"description": "任务尚无预览帧。", "headers": {"Cache-Control": cache}}
+        elif response == "reviewPng":
+            success = {"description": "指定轮次的单帧预览。", "content": {
+                "image/png": {"schema": {"type": "string", "format": "binary"}}}}
         elif response == "reviewFilm":
             success = review_media_response(op)
         elif response == "packageArchive":
@@ -1254,9 +1263,6 @@ def source_routes():
         constants = dict(re.findall(r'\bconst string (\w+)\s*=\s*"([^"]+)";', text))
         text = re.sub(r'(app\.Map(?:Get|Post|Put|Delete|Methods)\()(\w+)(?=,)',
                       lambda match: match[1] + (f'"{constants[match[2]]}"' if match[2] in constants else match[2]), text)
-        # The SDK owns the JSON-RPC endpoint outside the versioned REST inventory.
-        # Permit only this literal route, so an unexpected mapping still fails review.
-        text = text.replace('app.MapMcp("/mcp")', '')
         mappings = re.findall(r'app\.(Map\w+)\(', text)
         if any(m not in ("MapGet", "MapPost", "MapPut", "MapDelete", "MapMethods") for m in mappings):
             raise ValueError(f"Unreviewed route mapping method: {file}")

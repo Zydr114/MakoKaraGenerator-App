@@ -10,7 +10,7 @@ using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
-public sealed class BackendProjectPersistenceTests
+public sealed partial class BackendProjectPersistenceTests
 {
     [Fact]
     public async Task 作者工作流配置后草稿状态可读且重复配置被拒绝()
@@ -204,7 +204,7 @@ public sealed class BackendProjectPersistenceTests
         internal static readonly byte[] AudioBytes = [82, 73, 70, 70, 1, 2, 3, 4, 87, 65, 86, 69];
         internal string Root => _directory.FilePath("projects");
         internal string UploadRoot => _directory.FilePath("uploads");
-        private string State => _directory.FilePath("profile");
+        internal string State => _directory.FilePath("profile");
         internal ProjectSessionRegistry Registry { get; private set; } = null!;
         internal ProjectSession Session { get; private set; } = null!;
         internal string SessionId => Session.ProjectSessionId;

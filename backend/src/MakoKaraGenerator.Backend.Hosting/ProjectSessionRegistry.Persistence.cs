@@ -36,6 +36,7 @@ public sealed partial class ProjectSessionRegistry
         Directory.CreateDirectory(_persistence.StateRoot);
         _profileLease = ProjectWriteLease.Acquire(Path.Combine(_persistence.StateRoot, ".backend-profile"));
         RemoveStalePinnedInputs();
+        RemoveStaleMcpCheckpointStaging();
         _recentProjects = new(_persistence.StateRoot);
         _handles = new(_persistence, _recentProjects); _storageFactory = storageFactory;
         _ledger = new(_hostInstanceId, _persistence, _timeProvider);
@@ -82,7 +83,7 @@ public sealed partial class ProjectSessionRegistry
                     if (!_recovering.Add(entry.Id)) return Task.FromResult(Reject<JobResponse>(BackendErrorCode.ActiveJobs, "恢复候选正在使用。"));
                     BackendOperationResult<JobResponse> accepted = StartJob(clientId, "recover", null, async job =>
                     {
-                        try { await OpenCoreAsync(clientId, entry.Inspection.Session.BackupDirectoryPath, false, entry, job).ConfigureAwait(false); }
+                        try { await OpenCoreAsync(clientId, entry.Session.BackupDirectoryPath, false, entry, job).ConfigureAwait(false); }
                         finally { lock (_jobGate) _recovering.Remove(entry.Id); }
                     }, failureMapper: _audioPreparationConfigured ? AudioPreparationFailure : null,
                         cancelOnShutdown: _audioPreparationConfigured);
@@ -115,7 +116,7 @@ public sealed partial class ProjectSessionRegistry
                 {
                     if (recovery is not null)
                     {
-                        string? original = recovery.Inspection.Session.ProjectDirectoryPath;
+                        string? original = recovery.Session.ProjectDirectoryPath;
                         if (original is not null && !Handles.IsAuthorized(original))
                             throw new ResourceStoreException(BackendErrorCode.PathNotAllowed, "恢复工程的原路径没有授权。");
                         workspace.Recover(project, original);
@@ -200,9 +201,9 @@ public sealed partial class ProjectSessionRegistry
             { throw new ResourceStoreException(BackendErrorCode.SessionConflict, "工程会话配额已满或注册失败。"); }
             published = session;
             if (recovery is null) RecordRecentProject(path, projectInput.Name);
-            else if (AutoSaveSession.Read(recovery.StateRoot) == recovery.Inspection.Session)
+            else if (recovery.StateRoot is { } root && AutoSaveSession.Read(root) == recovery.Session)
             {
-                try { AutoSaveSession.Clear(recovery.StateRoot); }
+                try { AutoSaveSession.Clear(root); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 { System.Diagnostics.Trace.TraceWarning("恢复成功后的标记清理失败：{0}", error); }
             }
@@ -450,8 +451,8 @@ public sealed partial class ProjectSessionRegistry
     public RecoveryCandidateResponse[] ReadRecoveryCandidates(string clientId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-        return [.. RecoveryEntries().Select(entry => new RecoveryCandidateResponse(entry.Id, entry.Inspection.Session.ProjectName,
-            entry.Inspection.Session.SavedAtUtc, entry.Inspection.Session.ProjectDirectoryPath is not null))];
+        return [.. RecoveryEntries().Select(entry => new RecoveryCandidateResponse(entry.Id, entry.Session.ProjectName,
+            entry.Session.SavedAtUtc, entry.Session.ProjectDirectoryPath is not null))];
     }
 
     public RecoveredJobResponse[] ReadRecoveredJobs(string clientId)
@@ -558,10 +559,11 @@ public sealed partial class ProjectSessionRegistry
         _profileLease?.Dispose(); _profileLease = null;
     }
 
-    private sealed record RecoveryEntry(string Id, string StateRoot, AutoSaveInspection Inspection);
+    private sealed record RecoveryEntry(string Id, string? StateRoot, AutoSaveSession Session);
     private IEnumerable<RecoveryEntry> RecoveryEntries()
     {
         if (_persistence is null) yield break;
+        foreach (RecoveryEntry entry in McpRecoveryEntries()) yield return entry;
         string sessions = Path.Combine(_persistence.StateRoot, "sessions");
         if (!Directory.Exists(sessions)) yield break;
         foreach (string root in Directory.EnumerateDirectories(sessions))
@@ -569,7 +571,7 @@ public sealed partial class ProjectSessionRegistry
             string name = Path.GetFileName(root);
             if (_sessions.ContainsKey(name) || new DirectoryInfo(root).LinkTarget is not null) continue;
             AutoSaveInspection? inspection = new ProjectAutoSave(root).InspectRecovery();
-            if (inspection is not null) yield return new("recovery-" + name, root, inspection);
+            if (inspection is not null) yield return new("recovery-" + name, root, inspection.Session);
         }
     }
     private static string Revision(long value) => value.ToString(CultureInfo.InvariantCulture);

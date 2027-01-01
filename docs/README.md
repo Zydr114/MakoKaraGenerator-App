@@ -2,7 +2,7 @@
 
 本目录面向参与 **MakoKaraGenerator-App** 研发与维护的开发者，提供从系统全局架构、子系统深度设计、HTTP API 合同到 `.mkfx` 特效 SDK 的完整技术参考。
 
-> **当前代码基线**　产品版本 `v0.127.0` · 工程 Schema `v43` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.88.0`（120 个路径、135 个显式方法、799 个 schema、109 种工程命令）。
+> **当前代码基线**　产品版本 `v0.127.0` · 工程 Schema `v43` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.89.0`（121 个路径、136 个显式方法、800 个 schema、109 种工程命令）。
 
 ---
 
@@ -48,7 +48,7 @@
 - [Worker 进程架构与 GPU 调度交互](../backend/docs/architecture/worker-architecture.md)
 - [Skia 渲染管线与 GPU 后端架构](../backend/docs/architecture/render-skia-gpu-backend.md)
 - [当前后端 HTTP API 完整规范](../backend/docs/architecture/backend-api.md)
-- [本机 MCP 工程授权](../backend/docs/architecture/backend-api.md#31-本机-mcp-工程授权)说明桌面与浏览器 GUI 如何管理授权，以及 Agent 如何使用独立凭证连接同一后端的 `/mcp`。
+- [本机 MCP 工程授权](../backend/docs/architecture/backend-api.md#31-本机-mcp-工程授权)说明桌面与浏览器 GUI 如何管理授权、暂停写入并识别编辑来源，以及 Agent 如何使用独立凭证连接同一后端的 `/mcp`。
 
 ### 2.3 前端专题文档（`frontend/docs/`）
 

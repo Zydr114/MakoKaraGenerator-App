@@ -39,6 +39,7 @@ import {
   type McpCreateGrantRequest,
   type McpCreateGrantResponse,
   type McpGrantDto,
+  type McpPauseRequest,
   type McpStatusResponse,
   type MotionBlurSettings,
   type OrchestrationProgram,
@@ -111,10 +112,10 @@ describe('冻结合同', () => {
   });
 });
 
-describe('MCP 工程授权合同（1.88.0）', () => {
+describe('MCP 工程授权合同（1.89.0）', () => {
   const grant: McpGrantDto = {
     grantId: 'grant-example', projectSessionId: 'project-example', allowEdit: false, attached: false,
-    expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0,
+    expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0, paused: false,
   };
 
   it('要求显式选择工程和编辑权限，调用者不能替换授权人', () => {
@@ -129,6 +130,30 @@ describe('MCP 工程授权合同（1.88.0）', () => {
     expect(contract.validateNamed('McpCreateGrantRequest', request)).toEqual([]);
     for (const invalid of [{ allowEdit: null }, { metadata: null }, { projectSessionId: '' }, { ownerClientId: 'other' }]) {
       expect(contract.validateNamed('McpCreateGrantRequest', { ...request, ...invalid })).not.toEqual([]);
+    }
+  });
+
+  it('暂停和恢复均要求明确的写入状态，修订来源仅接受非负十进制字符串', () => {
+    const path = '/api/v1/mcp/grants/grant-example/pause';
+    const request: McpPauseRequest = {
+      paused: true, metadata: { requestId: 'r2', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+    };
+    expect(contract.findOperation('POST', path)?.operation).toMatchObject({
+      'x-capability': 'mcp.grants', 'x-receipt-location': 'metadata',
+      requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/McpPauseRequest' } } } },
+    });
+    for (const paused of [true, false]) {
+      expect(contract.validateNamed('McpPauseRequest', { ...request, paused })).toEqual([]);
+      const status: McpStatusResponse = {
+        grants: [{ ...grant, allowEdit: true, attached: true, paused, lastEditRevision: revision('7') }], protocolVersion: '1',
+      };
+      expect(contract.validateResponse('POST', path, 200, status)?.issues).toEqual([]);
+    }
+    for (const invalid of [{ metadata: request.metadata }, { paused: true }, { ...request, allowEdit: true }]) {
+      expect(contract.validateNamed('McpPauseRequest', invalid)).not.toEqual([]);
+    }
+    for (const lastEditRevision of [-1, 7, '-1', null]) {
+      expect(contract.validateNamed('McpGrantDto', { ...grant, lastEditRevision })).not.toEqual([]);
     }
   });
 

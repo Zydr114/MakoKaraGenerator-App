@@ -34,8 +34,8 @@ from performer_expression_schema import (configure as configure_performer_expres
 from template_library_schema import extend_template_library_schemas, query_parameters as template_query_parameters, LIMITS as TEMPLATE_LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = "1.88.0"
-BASELINE = "ec4de25627caf9665623bc36dd301c90dc89697f"
+CONTRACT = "1.89.0"
+BASELINE = "c52c1d5e4c57e651c73488e21e536b5e74d00526"
 PRODUCT = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", (ROOT / "Directory.Build.props").read_text(encoding="utf-8")).group(1)
 FREEZE_DATE = "2027-01-01"
 BEHAVIOR = "docs/architecture/backend-api.md"
@@ -52,6 +52,7 @@ POST|/api/v1/clients/{id}/heartbeat|heartbeatClient|-|ClientHeartbeatResponse|20
 GET|/api/v1/clients/{id}/state|clientState|-|ClientStateResponse|200|3|读取工程任务摘要与事件游标
 GET|/api/v1/mcp/status|mcpStatus|-|McpStatusResponse|200|31|读取当前客户端管理的工程授权摘要
 POST|/api/v1/mcp/grants|createMcpGrant|McpCreateGrantRequest|McpCreateGrantResponse|201|31|为当前客户端已打开的工程签发独立的 MCP 凭证
+POST|/api/v1/mcp/grants/{id}/pause|pauseMcpGrant|McpPauseRequest|McpStatusResponse|200|31|暂停或恢复当前授权的 Agent 写入，保留绑定和读取权限
 DELETE|/api/v1/mcp/grants/{id}|revokeMcpGrant|-|McpStatusResponse|200|31|撤销本人已签发的工程授权并返回剩余授权
 GET|/api/v1/events|events|-|sse|200|4|订阅有界事件流
 POST|/api/v1/assets|uploadAsset|upload|AssetResponse|201|5|上传恰好一个固定资源
@@ -523,7 +524,8 @@ def generate(metadata):
     schemas["RecentProjectOpenGrantRequest"]["additionalProperties"] = False
     # The list and nested summary must stay credential-free even when a new field is added.
     if set(schemas["McpGrantDto"]["properties"]) != {
-            "grantId", "projectSessionId", "allowEdit", "attached", "expiresAtUtc", "checkpointCount"
+            "grantId", "projectSessionId", "allowEdit", "attached", "expiresAtUtc", "checkpointCount",
+            "paused", "lastEditRevision"
     } or set(schemas["McpStatusResponse"]["properties"]) != {"grants", "protocolVersion"}:
         raise ValueError("Unreviewed MCP grant status fields")
     for name in ("McpGrantDto", "McpStatusResponse", "McpCreateGrantResponse"):
@@ -532,6 +534,7 @@ def generate(metadata):
         schemas[name]["properties"]["projectSessionId"].update(minLength=1, pattern=r"\S")
     schemas["McpGrantDto"]["properties"]["grantId"].update(minLength=1)
     schemas["McpGrantDto"]["properties"]["checkpointCount"].update(minimum=0)
+    schemas["McpGrantDto"]["properties"]["paused"]["description"] = "仅暂停写入，不断开已绑定的 Agent。"
     schemas["McpCreateGrantResponse"]["properties"]["token"].update(minLength=1,
         description="私密的 Agent Bearer 凭证，禁止放入 URL、日志或工程。")
     schemas["McpCreateGrantResponse"]["properties"]["endpoint"].update(format="uri", minLength=1)
@@ -1004,6 +1007,7 @@ def generate(metadata):
     # sourceRevision and expectedSourceRevision must not be global scalar rules.
     long_names = {"projectRevision", "previousRevision", "expectedRevision", "savedProjectRevision", "currentProjectRevision", "previewGeneration", "expectedPreviewGeneration", "requestSeq", "latestRequestSeq", "eventSeq", "sequence", "startUs", "endUs", "timeUs", "outputDurationUs", "derivedVideoDurationUs", "actualVideoDurationUs", "audioDurationUs", "actualAudioDurationUs", "sourceDurationUs", "maxDurationUs", "maxCompressedAudioDurationUs", "maxSourceDurationUs", "originUs", "sampleCount", "durationUs", "completedSamples", "totalSamples", "maxSamples"}
     project_revision_fields = {
+        "McpGrantDto": {"lastEditRevision"},
         "BackendAnalysisJobInputDto": {"sourceRevision"},
         "BackendJobInputDto": {"sourceRevision"},
         "BackendJobInputDtoRaw": {"sourceRevision"},

@@ -7,9 +7,11 @@ def fixtures():
     metadata = dict(requestId="request-example", hostInstanceId="host-example", validUntilUtc="2027-01-01T00:01:00Z")
     create = dict(projectSessionId="project-example", allowEdit=False, metadata=metadata)
     grant = dict(grantId="grant-example", projectSessionId=create["projectSessionId"], allowEdit=False,
-                 attached=False, expiresAtUtc="2027-01-01T04:00:00Z", checkpointCount=0)
+                 attached=False, expiresAtUtc="2027-01-01T04:00:00Z", checkpointCount=0, paused=False)
     receipt = dict(grant=grant, token="synthetic-example", endpoint="http://127.0.0.1:12345/mcp", protocolVersion="1")
     status = dict(grants=[dict(grant, attached=True)], protocolVersion="1")
+    pause = dict(paused=True, metadata=metadata)
+    edited = dict(grant, allowEdit=True, attached=True, checkpointCount=1, paused=True, lastEditRevision="7")
     return [
         dict(name=PREFIX + name, schema=schema, value=value, valid=valid)
         for name, schema, value, valid in (
@@ -22,6 +24,15 @@ def fixtures():
             ("receipt", "McpCreateGrantResponse", receipt, True),
             ("empty-token", "McpCreateGrantResponse", dict(receipt, token=""), False),
             ("attached", "McpStatusResponse", status, True),
+            ("pause", "McpPauseRequest", pause, True),
+            ("resume", "McpPauseRequest", dict(pause, paused=False), True),
+            ("missing-paused", "McpPauseRequest", dict(metadata=metadata), False),
+            ("missing-pause-metadata", "McpPauseRequest", dict(paused=True), False),
+            ("pause-injected-scope", "McpPauseRequest", dict(pause, allowEdit=True), False),
+            ("paused-with-edit", "McpStatusResponse", dict(status, grants=[edited]), True),
+            ("negative-revision", "McpGrantDto", dict(edited, lastEditRevision="-1"), False),
+            ("numeric-revision", "McpGrantDto", dict(edited, lastEditRevision=7), False),
+            ("null-revision", "McpGrantDto", dict(edited, lastEditRevision=None), False),
             ("revoked", "McpStatusResponse", dict(status, grants=[]), True),
             ("leaked-token", "McpStatusResponse", dict(status, token=receipt["token"]), False),
             ("nested-token", "McpStatusResponse", dict(status, grants=[dict(grant, token=receipt["token"])]), False),

@@ -1,4 +1,5 @@
 import type { IsoDateTime, RequestMetadata } from './common';
+import type { Revision } from './int64';
 
 /** GUI 管理的工程授权摘要。凭证只在创建回执中返回。 */
 export interface McpGrantDto {
@@ -8,6 +9,9 @@ export interface McpGrantDto {
   attached: boolean;
   expiresAtUtc: IsoDateTime;
   checkpointCount: number;
+  paused: boolean;
+  /** 最近一次由此授权实际改变的工程修订。 */
+  lastEditRevision?: Revision;
 }
 
 export interface McpStatusResponse {
@@ -18,6 +22,11 @@ export interface McpStatusResponse {
 export interface McpCreateGrantRequest {
   projectSessionId: string;
   allowEdit: boolean;
+  metadata: RequestMetadata;
+}
+
+export interface McpPauseRequest {
+  paused: boolean;
   metadata: RequestMetadata;
 }
 

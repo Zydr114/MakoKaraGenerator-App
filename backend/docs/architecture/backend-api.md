@@ -1,8 +1,8 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.88.0**（120 个路径、135 个显式方法、799 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.89.0**（121 个路径、136 个显式方法、800 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
 
-- 合同 1.88.0 增加本机 MCP 工程授权管理。桌面和浏览器 GUI 通过 `/api/v1` 签发、查询和撤销授权，Agent 通过同一后端的独立 `/mcp` 端点连接，见 [§31](#31-本机-mcp-工程授权)。
+- 合同 1.89.0 在本机 MCP 授权上增加暂停写入与编辑来源。桌面和浏览器 GUI 通过 `/api/v1` 管理授权，Agent 通过同一后端的独立 `/mcp` 端点连接，见 [§31](#31-本机-mcp-工程授权)。
 - 合同 1.87.0 以 `lyrics.addBranch` 或导入、追加的 `configuredBranch` 目标同步创建分支和显示程序，两者共享角色、语言、时间和动画策略，使用一次历史。
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -97,11 +97,11 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.88.0** 共 **120 个路径、135 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。本文按功能列出 `/api/v1` 下的接口。
+当前合同 **1.89.0** 共 **121 个路径、136 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。本文按功能列出 `/api/v1` 下的接口。
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
-- **本机 MCP 工程授权**（§31）包括 `/api/v1/mcp/status`、`/api/v1/mcp/grants` 和 `/api/v1/mcp/grants/{id}`。
+- **本机 MCP 工程授权**（§31）包括 `/api/v1/mcp/status`、`/api/v1/mcp/grants`、`/api/v1/mcp/grants/{id}/pause` 和 `/api/v1/mcp/grants/{id}`。
 - **受控上传资源**（§5）：`/api/v1/assets`、`/api/v1/assets/{id}/content`。
 - **工程会话、命令与读模型**（§6、§6.12、§13、§17、§30）：`/api/v1/project-sessions*`（含 `commands`、`history`、`lyrics/*`、`settings`、`style`、`resolved-style`、`performers`、`resources`、`orchestration*`、`preset-applications*`、`waveform*`、`lyrics-export*`）、`/api/v1/lyrics-import-plans`、`/api/v1/fonts*`、`/api/v1/style-expressions/evaluate`、`/api/v1/lyrics-exports/{id}/content`。
 - **目录句柄、最近工程与持久化任务**（§7～§8）：`/api/v1/file-roots*`、`/api/v1/file-handles`、`/api/v1/recent-projects*`、`/api/v1/jobs/{id}`、`/api/v1/jobs/{id}/cancel`、`/api/v1/recovery-candidates`。
@@ -1165,17 +1165,22 @@ SDK2 作者可在纯函数中读取固定 `SceneCatalog` 中的 `SourceNode`、`
 
 ### 31.1 GUI 管理授权
 
-桌面版和本地浏览器版共用以下接口。GUI 先从 `GET /api/v1/capabilities` 的 `features` 确认 `mcp.grants`。三个接口均使用 §1.1 的客户端 Bearer 和 `X-Mako-Client-Id`，拒绝查询参数。调用者由服务端认证确定，授权只覆盖该客户端已打开的一个工程会话。
+桌面版和本地浏览器版共用以下接口。GUI 先从 `GET /api/v1/capabilities` 的 `features` 确认 `mcp.grants`。四个接口均使用 §1.1 的客户端 Bearer 和 `X-Mako-Client-Id`，拒绝查询参数。调用者由服务端认证确定，授权只覆盖该客户端已打开的一个工程会话。
 
 | 请求 | 输入 | 成功响应 |
 | --- | --- | --- |
 | `GET /api/v1/mcp/status` | 无正文 | 200 `McpStatusResponse`，列出当前客户端仍有效的 `grants` |
 | `POST /api/v1/mcp/grants` | `McpCreateGrantRequest`，必填 `projectSessionId`、布尔值 `allowEdit` 和 §1.2 的 `metadata` | 201 `McpCreateGrantResponse`，含授权摘要 `grant`、本机地址 `endpoint` 和专用凭证 `token` |
+| `POST /api/v1/mcp/grants/{id}/pause` | `McpPauseRequest`，必填布尔值 `paused` 和 §1.2 的 `metadata` | 200 `McpStatusResponse`，返回设置后的授权列表 |
 | `DELETE /api/v1/mcp/grants/{id}` | 路径中的 `id` 为 `grantId`，无正文 | 200 `McpStatusResponse`，返回撤销后的列表。重复撤销、目标不存在或归属其他客户端时均不改变授权 |
 
-两种响应均含 `protocolVersion: "1"`。摘要 `McpGrantDto` 只含 `grantId`、`projectSessionId`、`allowEdit`、`attached`、`expiresAtUtc` 和 `checkpointCount`。列表和撤销响应均不返回凭证。创建回执可按 §1.2 重试，重放旧回执不会恢复已失效的授权。GUI 用状态查询确认当前授权和绑定情况。
+两种响应均含 `protocolVersion: "1"`。摘要 `McpGrantDto` 只含 `grantId`、`projectSessionId`、`allowEdit`、`attached`、`expiresAtUtc`、`checkpointCount`、`paused` 和可选的 `lastEditRevision`。只有签发响应返回凭证。创建回执可按 §1.2 重试，重放旧回执不会恢复已失效的授权。GUI 用状态查询确认当前授权和绑定情况。
 
 工程不可见时创建返回 404。只读工程申请编辑授权返回 403 `readOnlySession`。每个工程会话最多一份有效编辑授权，重复申请返回 409 `sessionConflict`。每客户端最多同时保有 8 份有效授权，超限返回 429 `resourceQuotaExceeded`。
+
+用 `grantId` 设置本客户端可编辑授权的暂停状态。只读授权返回 403 `readOnlySession`，目标不存在、失效或属于其他客户端返回 404 `sessionNotFound`。`paused: true` 阻止开始新轮、提交编辑和结束本轮，保留绑定和读取权限。`paused: false` 恢复写入。两种操作都不延长租约或授权期限。
+
+`lastEditRevision` 记录此授权最近一次成功改变工程后的修订，使用非负十进制字符串。没有成功改动时省略。空操作、失败和重放旧回执不更新此值。只有与当前工程修订相等时才能据此识别最新编辑来源。
 
 授权自签发起最多有效 4 小时。主动撤销、工程会话关闭、GUI 客户端租约到期或宿主退出都会使授权失效。恢复已过期的 GUI 租约不会重新激活旧凭证。
 
@@ -1186,3 +1191,5 @@ Agent 使用创建回执中的完整 `endpoint` 连接当前宿主的 Streamable
 后端校验本机连接、Host 和可选的 Origin，不为 `/mcp` 开放浏览器 CORS。查询参数或 `X-Mako-Client-Id` 请求头会被拒绝（400）。缺失、错误或已失效的 Agent 凭证返回 401。Host 或 Origin 不受允许时返回 403。
 
 Agent 先调用 `mako_attach` 取得当前授权的 `bindingId` 和工程修订。此时摘要中的 `attached` 才变为 true，它表示已绑定，不代表存在持续连接。后续工具携带同一 `bindingId`，由后端定位授权的工程。用 `mako_status` 获取最新修订，按 `expectedRevision` 调用 `mako_project_read`，修订冲突后重新获取状态。调用 `mako_detach` 会撤销该授权，再次协作需要 GUI 重新签发。
+
+`mako_describe` 可在只读或可编辑授权下查询工程内编辑命令。省略 `commandType` 时列出命令名，指定时返回对应的 OpenAPI `schema` 和可达的 `components.schemas`。与 `mako_edit` 共用 `ProjectEditDtoInput.oneOf` 的范围，排除需要模板库的 `presetApplications.apply` 和 `presetApplications.update`。暂停期间可查询命令，实际写入仍受授权状态及工程修订约束。

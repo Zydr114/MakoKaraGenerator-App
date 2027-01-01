@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.88.0",
-    "description": "冻结合同1.88.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.89.0",
+    "description": "冻结合同1.89.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.127.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "ec4de25627caf9665623bc36dd301c90dc89697f",
+  "x-source-baseline": "c52c1d5e4c57e651c73488e21e536b5e74d00526",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -5161,6 +5161,71 @@
           }
         },
         "x-receipt-location": "none",
+        "x-capability": "mcp.grants",
+        "x-query-validation": {
+          "rejectUnknown": true,
+          "rejectDuplicates": true,
+          "required": []
+        }
+      }
+    },
+    "/api/v1/mcp/grants/{id}/pause": {
+      "post": {
+        "operationId": "pauseMcpGrant",
+        "summary": "暂停或恢复当前授权的 Agent 写入，保留绑定和读取权限",
+        "tags": [
+          "section-31"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §31。 仅接受 GUI 的 client 认证。独立 MCP 凭证只可用于 /mcp 协议端点。",
+        "x-behavior-section": "31",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpStatusResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpPauseRequest"
+              }
+            }
+          }
+        },
+        "x-receipt-location": "metadata",
         "x-capability": "mcp.grants",
         "x-query-validation": {
           "rejectUnknown": true,
@@ -26055,6 +26120,16 @@
             "format": "int32",
             "minimum": 0,
             "maximum": 2147483647
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "仅暂停写入，不断开已绑定的 Agent。"
+          },
+          "lastEditRevision": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "x-int64-string": true,
+            "description": "十进制Int64字符串；范围与领域关系由服务校验。前端保留字符串/BigInt。"
           }
         },
         "required": [
@@ -26063,10 +26138,28 @@
           "allowEdit",
           "attached",
           "expiresAtUtc",
-          "checkpointCount"
+          "checkpointCount",
+          "paused"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpGrantDto",
         "additionalProperties": false
+      },
+      "McpPauseRequest": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/RequestMetadataDtoInput"
+          }
+        },
+        "required": [
+          "paused",
+          "metadata"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpPauseRequest"
       },
       "McpStatusResponse": {
         "type": "object",

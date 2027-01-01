@@ -172918,7 +172918,8 @@
           "allowEdit": false,
           "attached": false,
           "expiresAtUtc": "2027-01-01T04:00:00Z",
-          "checkpointCount": 0
+          "checkpointCount": 0,
+          "paused": false
         },
         "token": "synthetic-example",
         "endpoint": "http://127.0.0.1:12345/mcp",
@@ -172936,7 +172937,8 @@
           "allowEdit": false,
           "attached": false,
           "expiresAtUtc": "2027-01-01T04:00:00Z",
-          "checkpointCount": 0
+          "checkpointCount": 0,
+          "paused": false
         },
         "token": "",
         "endpoint": "http://127.0.0.1:12345/mcp",
@@ -172955,12 +172957,138 @@
             "allowEdit": false,
             "attached": true,
             "expiresAtUtc": "2027-01-01T04:00:00Z",
-            "checkpointCount": 0
+            "checkpointCount": 0,
+            "paused": false
           }
         ],
         "protocolVersion": "1"
       },
       "valid": true
+    },
+    {
+      "name": "mcp-grant-pause",
+      "schema": "McpPauseRequest",
+      "value": {
+        "paused": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-resume",
+      "schema": "McpPauseRequest",
+      "value": {
+        "paused": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-missing-paused",
+      "schema": "McpPauseRequest",
+      "value": {
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-missing-pause-metadata",
+      "schema": "McpPauseRequest",
+      "value": {
+        "paused": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-pause-injected-scope",
+      "schema": "McpPauseRequest",
+      "value": {
+        "paused": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "allowEdit": true
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-paused-with-edit",
+      "schema": "McpStatusResponse",
+      "value": {
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": true,
+            "attached": true,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": 1,
+            "paused": true,
+            "lastEditRevision": "7"
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-negative-revision",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "lastEditRevision": "-1"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-numeric-revision",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "lastEditRevision": 7
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-null-revision",
+      "schema": "McpGrantDto",
+      "value": {
+        "grantId": "grant-example",
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "attached": true,
+        "expiresAtUtc": "2027-01-01T04:00:00Z",
+        "checkpointCount": 1,
+        "paused": true,
+        "lastEditRevision": null
+      },
+      "valid": false
     },
     {
       "name": "mcp-grant-revoked",
@@ -172982,7 +173110,8 @@
             "allowEdit": false,
             "attached": true,
             "expiresAtUtc": "2027-01-01T04:00:00Z",
-            "checkpointCount": 0
+            "checkpointCount": 0,
+            "paused": false
           }
         ],
         "protocolVersion": "1",
@@ -173002,6 +173131,7 @@
             "attached": false,
             "expiresAtUtc": "2027-01-01T04:00:00Z",
             "checkpointCount": 0,
+            "paused": false,
             "token": "synthetic-example"
           }
         ],
@@ -173020,7 +173150,8 @@
             "allowEdit": false,
             "attached": false,
             "expiresAtUtc": "2027-01-01T04:00:00Z",
-            "checkpointCount": -1
+            "checkpointCount": -1,
+            "paused": false
           }
         ],
         "protocolVersion": "1"
@@ -176860,5 +176991,5 @@
       }
     }
   ],
-  "contractVersion": "1.88.0"
+  "contractVersion": "1.89.0"
 }

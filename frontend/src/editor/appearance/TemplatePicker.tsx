@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import type { LyricBranchSummary, PreviewSize, TemplateKind, TemplateLibraryId, TemplateSummary } from '../../protocol';
 import { templateFacts } from '../connection';
-import { filterTemplates, KIND_TEXT, type LibraryList, type LibraryState, type TemplateLibraryStore } from '../library/template-library-store';
+import { filterTemplates, KIND_TEXT, type LibraryList, type TemplateLibraryStore } from '../library/template-library-store';
 import { TemplateThumb } from '../library/TemplateThumb';
 import type { TemplateThumbnails } from '../library/template-thumbnails';
 import { applicability, type SampleTargetKey } from '../model/appearance-targets';
@@ -16,7 +16,6 @@ import { Segmented, Switch } from '../ui/choices';
 import { Select, TextField } from '../ui/fields';
 import { FormDialog } from '../ui/FormDialog';
 import { useObjectUrl, useObservable } from '../ui/hooks';
-import { Icon } from '../ui/Icon';
 import { ProgressBar, Tag } from '../ui/indicators';
 import { Note, ReadError } from '../workspace/panel';
 import { templateTrialKey, type ApplyResult, type TrialState } from './appearance-store';
@@ -81,8 +80,6 @@ interface TemplatePickerProps {
 }
 
 type PictureTemplatePickerProps = Omit<TemplatePickerProps, 'open'> & {
-  /** 仅当前目标直接分配的模板名。 */
-  assignedName?: string | undefined;
   ref?: Ref<{ open(): void }>;
   targetSignature: string;
   showingTrial: boolean;
@@ -92,18 +89,23 @@ type PictureTemplatePickerProps = Omit<TemplatePickerProps, 'open'> & {
 /** 更换对象丢弃候选。仅切换同一个节点的作用范围时，保留选择和来源，重新试看。 */
 export function PictureTemplatePicker(props: PictureTemplatePickerProps) {
   const target = props.nodeScope === undefined ? props.targetSignature : props.targetSignature.replace(/:(all|self)$/, '');
-  return <PictureTemplatePanel key={target} {...props} />;
+  return <TemplatePickerPanel key={target} {...props} />;
 }
 
-// 两种入口共用候选、来源映射和提交守卫。只有外观页弹窗需要等待打开。
-function useTemplatePicker(props: TemplatePickerProps | PictureTemplatePickerProps, returnFocus?: () => void) {
+export function TemplatePicker(props: TemplatePickerProps) {
+  return <TemplatePickerPanel {...props} />;
+}
+
+// 两个工作区共用选择面板。画面页还可以把候选留在画布上，关闭面板后继续调整位置。
+function TemplatePickerPanel(props: TemplatePickerProps | PictureTemplatePickerProps) {
   const picture = 'open' in props ? undefined : props;
   const open = 'open' in props ? props.open : true;
   const { library } = props;
   const state = useObservable(library.state$);
-  // 仅控制卡片的展示。收起列表不影响候选、来源输入与试看请求。
-  const [catalog, setCatalog] = useState<'closed' | 'quick' | 'all'>(picture ? 'closed' : 'all');
-  const expanded = catalog === 'all';
+  const [browsing, setBrowsing] = useState(false);
+  const dialogOpen = picture ? browsing : open;
+  const { countText } = props;
+  const candidate = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<TemplateKind | 'all'>('all');
   const [choice, setChoice] = useState<Choice | null>(() => (open ? (props.initialChoice ?? null) : null));
@@ -131,18 +133,19 @@ function useTemplatePicker(props: TemplatePickerProps | PictureTemplatePickerPro
     }
   }
 
-  // 弹窗每次打开都重读两个库；画面页由上层统一加载，换目标不重读。
+  // 每次打开面板时刷新两个库。画面页切换目标时不重读。
   useEffect(() => {
-    if (open && !picture) void library.load();
-  }, [open, library]);
+    if (dialogOpen) void library.load();
+  }, [dialogOpen, library]);
 
   const chosen = choice ? library.summary(choice.libraryId, choice.templateId) : undefined;
   // 选中的卡片滚到看得见的地方（初始选择可能在列表下面）。
   const groupsRef = useRef<HTMLDivElement>(null);
   const chosenId = chosen?.templateId;
   useEffect(() => {
-    if (open && chosenId) groupsRef.current?.querySelector('.template-card.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [open, choice?.libraryId, chosenId, expanded]);
+    if (dialogOpen && chosenId) groupsRef.current?.querySelector('.template-card.selected')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    else if (choice) candidate.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [dialogOpen, choice, chosenId]);
   const chosenList = choice ? state[choice.libraryId] : undefined;
   const returnedChanged = choice?.templateRevision !== undefined && chosen?.templateRevision !== choice.templateRevision;
   const returnedProblem = returnedChanged
@@ -178,8 +181,10 @@ function useTemplatePicker(props: TemplatePickerProps | PictureTemplatePickerPro
       setChoice(null);
       setMessage(null);
       setMapping({});
-      setCatalog('closed');
-      returnFocus?.();
+      setBrowsing(false);
+      if (candidate.current?.contains(document.activeElement)) {
+        candidate.current.closest('.template-grp')?.querySelector<HTMLButtonElement>('.template-pick')?.focus();
+      }
     }
     props.onClose();
   };
@@ -191,6 +196,14 @@ function useTemplatePicker(props: TemplatePickerProps | PictureTemplatePickerPro
     onTrial(choice.libraryId, chosenList.revision, chosen, branchInputs);
     picture?.onShowTrial(true);
   };
+  useImperativeHandle(picture?.ref, () => ({
+    open() {
+      if (props.busy) return;
+      // 播放或定位已切回成片。重新打开时按当前播放头刷新仍保留的候选。
+      if (picture && !picture.showingTrial && props.trial?.status === 'ready') preview();
+      setBrowsing(true);
+    },
+  }));
   const cleanup = useEffectEvent(() => {
     applying.current = false;
     if (picture) end();
@@ -240,14 +253,9 @@ function useTemplatePicker(props: TemplatePickerProps | PictureTemplatePickerPro
     if (picture && (props.busy || applying.current)) return;
     setMessage(null);
     setChoice(value);
-    // 完整列表在短窗口中会挤走应用按钮。快捷卡保持原位，便于连续比较。
-    if (picture && expanded) {
-      setCatalog('closed');
-      returnFocus?.();
-    }
     if (picture && !picture.showingTrial && choice?.libraryId === value.libraryId && choice.templateId === value.templateId) preview();
   };
-  const libraries: TemplateLibraryId[] = picture ? ['builtin', 'personal'] : ['personal', 'builtin'];
+  const libraries: TemplateLibraryId[] = ['personal', 'builtin'];
   const sourceInputs = (
     <>
       {targetKind === 'textBlock' && chosen?.hasEffectRecipes && !blocked && (
@@ -266,133 +274,80 @@ function useTemplatePicker(props: TemplatePickerProps | PictureTemplatePickerPro
       )}
     </>
   );
+  const nodeScope = props.nodeScope !== undefined && <Switch label="包括里面的句子" checked={props.nodeScope}
+    disabled={props.busy} onChange={props.onNodeScope} />;
   const browser = (
     <>
-      {props.nodeScope !== undefined && <Switch label="包括里面的句子" checked={props.nodeScope}
-        disabled={props.busy} onChange={props.onNodeScope} />}
-      {expanded && <div className="ptools">
+      {nodeScope}
+      <div className="ptools">
         <TextField label="搜索模板" labelPlacement="none" icon="search" placeholder="搜索模板" value={query} onChange={setQuery} onEscape={() => setQuery('')} />
         <Select label="用途" labelPlacement="none" value={kind} options={KIND_OPTIONS} onChange={setKind} className="picker-kind" />
-      </div>}
+      </div>
       {state.status === 'loading' && !state.builtin && <ProgressBar label="正在读取模板库" />}
       {state.builtinError && <ReadError error={state.builtinError} onRetry={() => void library.load()} />}
       {state.personalError && <ReadError error={state.personalError} onRetry={() => void library.load()} />}
       {message && <Note error>{message}</Note>}
-      {expanded && <div ref={groupsRef} className={picture ? 'picker-groups' : 'template-libraries'}>
+      <div ref={groupsRef} className="template-libraries">
         {libraries.map(id => (
-          <PickerGroup key={id} title={(id === 'personal' ? '我的' : '内置') + (picture ? '' : '模板')}
+          <PickerGroup key={id} title={id === 'personal' ? '我的模板' : '内置模板'}
             libraryId={id} list={state[id]} open={open} thumbnails={props.thumbnails} query={query}
             kind={kind} targetKind={targetKind} choice={choice} onChoose={choose} />
         ))}
-      </div>}
+      </div>
     </>
   );
 
-  return {
-    choice, chosen, blocked, returnedProblem, inputsFact, inputsReady, sourceInputs, browser, disabled, submit,
-    catalog, setCatalog, state, choose, close, trial, trialKey, preview,
-  };
-}
-
-function PictureTemplatePanel(props: PictureTemplatePickerProps) {
-  const { targetKind, canTrial, countText } = props;
-  const toggle = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLElement>(null);
-  const candidate = useRef<HTMLDivElement>(null);
-  const {
-    choice, chosen, blocked, sourceInputs, browser, disabled, submit,
-    catalog, setCatalog, state, choose, close, trial, trialKey, preview,
-  } = useTemplatePicker(props, () => {
-    if (panel.current?.contains(document.activeElement)) toggle.current?.focus();
-  });
-  useImperativeHandle(props.ref, () => ({
-    open() {
-      setCatalog(value => value === 'closed' ? 'quick' : value);
-      toggle.current?.focus({ preventScroll: true });
-      toggle.current?.scrollIntoView?.({ block: 'start' });
-    },
-  }), []);
-  useEffect(() => {
-    if (choice) candidate.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [choice]);
-
-  const browsing = catalog !== 'closed';
-  // 抽屉中片段操作可能已占满首屏。仅在模板行下方空间不足时露出卡片。
-  useEffect(() => {
-    if (!browsing) return;
-    const button = toggle.current;
-    const scroll = button?.closest('.picture-scroll');
-    if (button && scroll && scroll.getBoundingClientRect().bottom - button.getBoundingClientRect().bottom < 140) {
-      button.scrollIntoView?.({ block: 'start' });
-    }
-  }, [browsing]);
-  const label = chosen ? `未应用 · ${chosen.name}` : props.assignedName ?? '选择模板';
-  return (
-    <section className="picture-template-picker" aria-label="选择模板" ref={panel}>
-      <div className="picture-template-head">
-        <button type="button" className="picture-template-toggle" ref={toggle} aria-expanded={browsing}
-          onClick={() => setCatalog(browsing ? 'closed' : 'quick')}>
-          <span>模板</span>
-          <strong title={label}>{label}</strong>
-          <Icon name="chevron_right" />
-        </button>
-        {browsing && <Button size="sm" variant="text" aria-expanded={catalog === 'all'}
-          onPress={() => setCatalog(catalog === 'all' ? 'quick' : 'all')}>
-          {catalog === 'all' ? '常用' : '全部'}
-        </Button>}
-      </div>
-      {(browsing || choice) && browser}
-      {catalog === 'quick' && state.status === 'ready' && (
-        <QuickTemplates state={state} targetKind={targetKind} thumbnails={props.thumbnails} choice={choice} onChoose={choose} />
-      )}
-      {choice && (
-        <div className="picture-template-candidate" ref={candidate}>
-          {sourceInputs}
-          {blocked && <Note error>{blocked}</Note>}
-          {!chosen && !blocked && !state.refreshing && <Note>模板已移除或无法读取，请重新选择。</Note>}
-          {props.applyBlocked && <Note>{props.applyBlocked}</Note>}
-          {!canTrial && !blocked && <Note>{props.applyBlocked ? '暂不支持试看。' : '暂不支持试看，可直接应用。'}</Note>}
-          {trialKey && (
-            <div className="picture-template-compare">
-              <Segmented label="画面比较" size="sm" disabled={props.busy} value={props.showingTrial ? 'trial' : 'current'}
-                options={[{ value: 'current', label: '当前' }, { value: 'trial', label: '试看' }]}
-                onChange={value => value === 'trial' ? preview() : props.onShowTrial(false)} />
-              <span className="small" role="status">
-                {trial?.status === 'ready' ? formatTime(trial.timeUs) : trial?.status === 'error' ? '试看失败' : '正在生成试看…'}
-              </span>
-              {trial?.status === 'error' && <Button size="sm" variant="text" onPress={preview}>重试</Button>}
-            </div>
-          )}
-          {trial?.error && <Note error>{trial.error}</Note>}
-          <div className="picture-template-actions">
-            <Button size="sm" variant="text" isDisabled={props.busy} onPress={close}>{trialKey ? '取消试看' : '取消'}</Button>
-            <Button size="sm" variant="filled" isDisabled={disabled || props.busy} onPress={() => void submit()}>
-              应用到 {countText}
-            </Button>
+  // 交给画布后继续使用同一候选与输入映射。取消、切换目标和提交时才释放试看。
+  if (picture && !dialogOpen) {
+    if (!choice) return null;
+    return (
+      <div className="picture-template-candidate" ref={candidate}>
+        {chosen && <strong>未应用 · {chosen.name}</strong>}
+        {nodeScope}
+        {!inputsReady && sourceInputs}
+        {message && <Note error>{message}</Note>}
+        {blocked && <Note error>{blocked}</Note>}
+        {!chosen && !blocked && !state.refreshing && <Note>模板已移除或无法读取，请重新选择。</Note>}
+        {props.applyBlocked && <Note>{props.applyBlocked}</Note>}
+        {!canTrial && !blocked && <Note>{props.applyBlocked ? '暂不支持试看。' : '暂不支持试看，可直接应用。'}</Note>}
+        {trialKey && (
+          <div className="picture-template-compare">
+            <Segmented label="画面比较" size="sm" disabled={props.busy} value={picture.showingTrial ? 'trial' : 'current'}
+              options={[{ value: 'current', label: '当前' }, { value: 'trial', label: '试看' }]}
+              onChange={value => value === 'trial' ? preview() : picture.onShowTrial(false)} />
+            <span className="small" role="status">
+              {trial?.status === 'ready' ? formatTime(trial.timeUs) : trial?.status === 'error' ? '试看失败' : '正在生成试看…'}
+            </span>
+            {trial?.status === 'error' && <Button size="sm" variant="text" onPress={preview}>重试</Button>}
           </div>
-          <span className="small">位置调整会保留，取消只放弃模板。</span>
+        )}
+        {trial?.error && <Note error>{trial.error}</Note>}
+        <div className="picture-template-actions">
+          <Button size="sm" variant="text" isDisabled={props.busy} onPress={close}>{trialKey ? '取消试看' : '取消'}</Button>
+          <Button size="sm" variant="filled" isDisabled={disabled || props.busy} onPress={() => void submit()}>
+            应用到 {countText}
+          </Button>
         </div>
-      )}
-    </section>
-  );
-}
-
-export function TemplatePicker(props: TemplatePickerProps) {
-  const { canTrial, countText } = props;
-  const {
-    choice, chosen, blocked, returnedProblem, inputsFact, inputsReady, sourceInputs, browser, disabled, submit, trialKey,
-  } = useTemplatePicker(props);
+        <span className="small">位置调整会保留，取消只放弃模板。</span>
+      </div>
+    );
+  }
   return (
     <FormDialog
-      open={props.open}
+      open={dialogOpen}
       headline="选择模板"
       headerExtra={<span className="dsub">用于 {props.targetPath}</span>}
       submitText={`应用到 ${countText}`}
       submitDisabled={disabled}
       busy={props.busy}
       onSubmit={() => void submit()}
-      onClose={props.onClose}
-      className="template-picker"
+      onClose={close}
+      {...(picture && canTrial && { secondaryAction: {
+        text: '在画面中试看',
+        disabled: !trialKey || trial?.status !== 'ready' || state.refreshing,
+        onClick: () => { picture.onShowTrial(true); setBrowsing(false); },
+      } })}
+      className={cls('template-picker', !!picture && 'picture-template-dialog')}
       footerNote={
         props.applyBlocked ?? returnedProblem ?? (chosen
           ? blocked
@@ -403,7 +358,7 @@ export function TemplatePicker(props: TemplatePickerProps) {
       side={
         <div className="picker-side">
           <TrialView
-            trial={props.trial}
+            trial={picture ? trial : props.trial}
             canTrial={canTrial}
             canApply={!props.applyBlocked}
             active={!!trialKey}
@@ -411,6 +366,7 @@ export function TemplatePicker(props: TemplatePickerProps) {
             name={chosen && !blocked ? chosen.name : undefined}
             idleText={blocked ?? (chosen && !blocked && inputsFact.status !== 'loading' && !inputsReady ? '选好来源后即可试看。' : undefined)}
           />
+          {picture && trial?.status === 'error' && <Button size="sm" variant="text" onPress={preview}>重试</Button>}
           {sourceInputs}
           {chosen && (
             <div className="dsec">
@@ -564,11 +520,10 @@ interface CardProps {
   choice: Choice | null;
   onChoose: (choice: Choice) => void;
   reason?: string | undefined;
-  compact?: boolean;
 }
 
 function TemplateCard(props: CardProps) {
-  const { summary: t, list, reason, compact } = props;
+  const { summary: t, list, reason } = props;
   const selected = props.choice?.libraryId === props.libraryId && props.choice.templateId === t.templateId;
   const effects = t.hasEffectRecipes || t.hasPackageMaterials;
   return (
@@ -578,7 +533,7 @@ function TemplateCard(props: CardProps) {
       aria-pressed={selected}
       aria-disabled={!!reason}
       data-template-id={t.templateId}
-      title={compact ? t.name : reason}
+      title={reason}
       onClick={() => !reason && props.onChoose({ libraryId: props.libraryId, templateId: t.templateId })}
     >
       <span className="tthumb">
@@ -586,32 +541,9 @@ function TemplateCard(props: CardProps) {
       </span>
       <span className="nm">
         <b className="template-card-name">{t.name}</b>
-        {!compact && effects && !reason && <Tag>含效果</Tag>}
+        {effects && !reason && <Tag>含效果</Tag>}
       </span>
-      {!compact && <span className={cls('small', !!reason && 'template-card-reason')}>{reason ? reason : `${KIND_TEXT[t.kind]} · ${propertySummary(t.kind, t.properties)}`}</span>}
+      <span className={cls('small', !!reason && 'template-card-reason')}>{reason ? reason : `${KIND_TEXT[t.kind]} · ${propertySummary(t.kind, t.properties)}`}</span>
     </button>
   );
-}
-
-/** 只为找到前三张适用的卡片读取试样选项，其余模板展开后再读。 */
-function QuickTemplates(props: Pick<CardProps, 'thumbnails' | 'choice' | 'onChoose'> & {
-  state: LibraryState;
-  targetKind: SampleTargetKey;
-}) {
-  const cards = [];
-  for (const libraryId of ['builtin', 'personal'] as const) {
-    const list = props.state[libraryId];
-    if (!list) continue;
-    for (const summary of list.templates) {
-      if (cards.length === 3) break;
-      if (reasonOf(true, libraryId, list, summary, props.targetKind)) continue;
-      cards.push(
-        <TemplateCard key={libraryId + summary.templateId} compact summary={summary} libraryId={libraryId} list={list}
-          choice={props.choice} thumbnails={props.thumbnails} onChoose={props.onChoose} />,
-      );
-    }
-  }
-  return cards.length
-    ? <div className="tcards picture-template-quick">{cards}</div>
-    : <Note>没有适用的模板。展开「全部」可查看原因。</Note>;
 }

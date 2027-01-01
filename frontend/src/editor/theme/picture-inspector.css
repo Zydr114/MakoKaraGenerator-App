@@ -95,16 +95,6 @@
   background-color: var(--surface-low);
   color: var(--on-surface-variant);
 }
-.picture-inspector .template-grp,
-.picture-inspector .template-grp.assigned {
-  padding: 8px 12px;
-  margin: 0;
-  border-bottom: 1px solid var(--line);
-}
-.picture-inspector .template-grp .grp,
-.picture-inspector .appearance-foot { padding: 0; }
-.picture-inspector .template-grp .grp > h4 { flex-wrap: wrap; }
-.picture-inspector .applied-banner { margin: 4px 12px; }
 .picture-inspector .basic-toolbar { flex-wrap: wrap; }
 .picture-common > .basic-fields {
   padding: 8px 12px 4px;

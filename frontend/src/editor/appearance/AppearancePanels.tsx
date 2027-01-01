@@ -344,8 +344,7 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
     <div ref={inspector} className={picture ? 'picture-properties appearance-insp' : 'appearance-inspector'}>
       <Inspector
         picture={picture}
-        onOpenTemplates={() => templates.current?.open()}
-        picker={picture && <PictureTemplatePicker {...picker} ref={templates} assignedName={applicationNames(direct)}
+        picker={picture && <PictureTemplatePicker {...picker} ref={templates}
           targetSignature={targetsSignature(view.targets)}
           showingTrial={picture.showingTrial} onShowTrial={picture.onShowTrial} />}
         linked={panel}
@@ -362,7 +361,8 @@ export function useAppearancePanels(props: AppearancePageProps, picture?: Pictur
         canApply={canApply}
         canUndoApply={store.canUndoApply}
         actions={actions}
-        onPick={() => setPicking(true)}
+        onPick={() => picture ? templates.current?.open() : setPicking(true)}
+        pickerBusy={picker.busy}
         onUndoApply={() => void store.undoApply()}
         onRetryApplications={() => store.reloadApplications()}
         canReadSources={store.canReadSources}
@@ -899,7 +899,7 @@ function inspectorHead(targets: readonly AppearanceTarget[], state: EditorState,
 function Inspector(props: {
   picture: PictureAppearanceOptions | undefined;
   picker: ReactNode;
-  onOpenTemplates: () => void;
+  pickerBusy: boolean;
   linked: LinkedStylePanel | undefined;
   tab: InspectorTab;
   setTab: (tab: InspectorTab) => void;
@@ -985,22 +985,24 @@ function Inspector(props: {
         actions={props.actions}
         onRetry={props.onRetryApplications}
       />
-      {(!picture || props.copy) && <div className="template-actions">
-        {!picture && <Button className="template-pick" variant="filled" size={direct.length ? 'md' : 'lg'}
-          icon={direct.length ? 'swap_horiz' : 'style'} aria-haspopup="dialog" isDisabled={busy} onPress={props.onPick}>
+      <div className="template-actions">
+        <Button className="template-pick" variant="filled" size={direct.length ? 'md' : 'lg'}
+          icon={direct.length ? 'swap_horiz' : 'style'} aria-haspopup="dialog"
+          isDisabled={picture ? props.pickerBusy : busy} onPress={props.onPick}>
           {direct.length > 0 ? '换模板…' : '选择模板…'}
-        </Button>}
+        </Button>
         {props.copy && (
           <Button variant="text" size="sm" icon="edit" isDisabled={props.copy.disabled} onPress={props.copy.run}>
             在样式库中编辑副本
           </Button>
         )}
-      </div>}
+      </div>
       {!picture && direct.length > 0 && first?.kind === 'node' && node && !node.textBlock && (
         <ScopeSwitch includeDescendants={first.includeDescendants} disabled={busy} onChange={props.onIncludeDescendants} />
       )}
       {node?.textBlock && <Note>文本块支持未唱样式、包材质、组、整行和逐字效果。需要演唱进度或注音的效果可能不显示。{!picture && '行内排版在编排页编辑。'}</Note>}
-      {picture ? details : applied}
+      {props.picker}
+      {applied}
     </section>
   );
 
@@ -1031,7 +1033,7 @@ function Inspector(props: {
     performers={state.performers} store={props.store} linked={linked} onOpenMaterial={openMaterial} />;
   const material = <MaterialParamsTab textBlock={!!node?.textBlock} store={props.store} />;
   const effect = <EffectParamsTab store={props.store} state={state} model={model}
-    onPickTemplate={picture ? props.onOpenTemplates : undefined} />;
+    onPickTemplate={picture && !props.pickerBusy ? props.onPick : undefined} />;
 
   if (!picture) return (
     <div className="insp appearance-insp">
@@ -1050,17 +1052,14 @@ function Inspector(props: {
   const onlyLine = first?.kind === 'line' && targets.length === 1;
   const layout = picture.layout && <div className="picture-layout">{picture.layout}</div>;
   const multipleBranches = first?.kind === 'line' && targets.some(t => t.kind === 'line' && t.branchId !== first.branchId);
-  const assignmentHint = view.applications?.status === 'error' ? '读取失败'
-    : applicationNames(direct) ?? '查看样式来源';
   return (
     <PictureInspector target={targetsSignature(targets)} header={scope}>
       <div className="insp picture-appearance">
         {picture.position && <div className="picture-layout">{picture.position}</div>}
         {multipleBranches && <div className="picture-style-notice">选中了多个歌词来源。要应用布局，请只选择同一来源的句子。</div>}
         {!onlyLine && !multipleBranches && !node && layout}
-        {props.picker}
+        {assignments}
         {node && layout}
-        {applied}
         {diagnostics}
         {view.trial && <div className="picture-style-notice" role="status">
           下方为当前工程样式。试调颜色会结束模板试看。
@@ -1082,7 +1081,7 @@ function Inspector(props: {
           <PictureSection title="效果参数" ref={picture.effects}>{effect}</PictureSection>
           <PictureSection title="材质参数" ref={materials}>{material}</PictureSection>
         </div>}
-        <PictureSection title="模板管理与来源" hint={assignmentHint}>{assignments}</PictureSection>
+        <PictureSection title="样式来源与保存模板">{details}</PictureSection>
       </div>
     </PictureInspector>
   );

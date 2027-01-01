@@ -207,8 +207,8 @@
   .picture-layout > .grp { padding: 4px 8px 6px; gap: 4px; }
   .picture-layout > .grp .g2 { gap: 4px 6px; }
   .picture-section > :is(summary, .picture-section-toggle) { min-height: 29px; padding: 3px 8px; }
-  .picture-template-picker { padding: 3px 8px 5px; gap: 3px; }
-  .picture-template-quick .template-card { padding: 2px; }
+  .picture-inspector .template-grp:not(.assigned) { padding: 4px 8px; }
+  .picture-inspector .template-grp.assigned { margin: 4px 8px; padding: 8px; gap: 6px; }
   .picture-common > .basic-fields { padding: 4px 8px; gap: 3px; }
   .picture-assignment .sect > header { height: auto; }
   .basic-category .basic-heading[aria-expanded=true] .chev { color: var(--accent); }

@@ -1,101 +1,27 @@
-/* 画面检查器内的模板与原外观选择器共享卡片、输入与主题。 */
-.picture-template-picker {
-  padding: 4px 12px 8px;
-  border-bottom: 1px solid var(--line);
+/* 画面与外观共享模板选择面板。回到画面后只保留候选名和比较、提交操作。 */
+.picture-template-dialog .dfoot { flex-wrap: wrap; }
+.picture-template-dialog .dnote {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
 }
-.picture-template-picker,
+.picture-template-dialog .dialog-secondary-action { margin-left: 0; }
 .picture-template-candidate {
   display: flex;
   flex-direction: column;
   min-width: 0;
   gap: 6px;
 }
-.picture-template-head,
+.picture-template-candidate > strong { overflow-wrap: anywhere; }
+.picture-template-candidate .picker-inputs { margin: 0; padding: 0; }
+.picture-template-candidate .picker-input .tf.side > .lbl { color: var(--on-surface-variant); }
 .picture-template-compare,
 .picture-template-actions {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.picture-template-toggle {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: var(--target-min);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--on-surface-variant);
-  cursor: pointer;
-  text-align: left;
-}
-.picture-template-toggle strong {
-  flex: 1;
-  color: var(--accent);
-  font-weight: var(--fw-medium);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.picture-template-toggle .ic { width: 16px; height: 16px; }
-.picture-template-toggle[aria-expanded=true] .ic { transform: rotate(90deg); }
-.picture-template-toggle:hover { background: var(--surface-high); }
-.picture-template-toggle:focus-visible { box-shadow: var(--focus-ring-inset); }
-.picture-template-head .btn { flex: none; }
-.picture-template-picker .ptools {
-  position: static;
-  padding: 0;
-  background: transparent;
-}
-.picture-template-picker .ptools > .tf {
-  min-width: 0;
-}
-.picture-template-picker .picker-kind {
-  width: 40%;
-  max-width: 136px;
-}
-.picture-template-picker .picker-groups {
-  max-height: clamp(136px, 26vh, 312px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  padding: 3px;
-}
-.picture-template-picker .tcards {
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 4px;
-}
-.picture-template-picker .picture-template-quick {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.picture-template-picker .template-card {
-  padding: 4px;
-  overflow-wrap: anywhere;
-}
-.picture-template-picker .template-card .nm {
-  gap: 2px;
-  padding: 0;
-}
-.picture-template-quick .template-card {
-  gap: 2px;
-  font-size: var(--fs-sm);
-}
-.picture-template-candidate .picker-inputs {
-  margin: 0;
-  padding: 0;
-}
-.picture-template-picker .picker-input .tf.side > .lbl {
-  color: var(--on-surface-variant);
-}
-.picture-template-compare,
-.picture-template-actions {
   flex-wrap: wrap;
 }
-.picture-template-actions {
-  justify-content: flex-end;
-}
+.picture-template-actions { justify-content: flex-end; }
 .picture-template-actions .btn {
   height: auto;
   min-height: 28px;
@@ -104,13 +30,37 @@
   overflow-wrap: anywhere;
 }
 
-/* 内置单行试样的文字在 320×180 帧中央，宽约 30～62 px。只放大快捷卡片，展开时保留完整试样。 */
-.picture-template-quick .tthumb {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 2.3;
+/* 没有个人模板时，把预留给个人库的空间用于内置试样。 */
+.picture-template-dialog .template-libraries:has([data-library="personal"] .picker-empty) {
+  [data-library="personal"] { flex: none; }
+  [data-library="builtin"] { margin-top: 8px; }
+  [data-library="builtin"] .tcards {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
+    gap: 8px;
+  }
+  [data-library="builtin"] .template-card .small {
+    position: static;
+    align-self: stretch;
+    white-space: normal;
+    line-height: var(--lh-tight);
+    text-align: center;
+    opacity: 1;
+  }
 }
-.picture-template-quick .template-card[data-template-id^="builtin:"] .template-thumb img {
-  transform: scale(4);
+
+/* 通用弹窗在窄窗会隐藏右栏。模板的来源输入和试看必须始终可达。 */
+@media (max-width: 959px) {
+  .dialog.picture-template-dialog .dside { display: flex; width: 38%; }
+  .picture-template-dialog .picker-kind { width: 36%; }
+  .picture-template-dialog .ptools .tf { min-width: 0; }
 }
-.picture-template-quick .template-card .nm { justify-content: center; }
+@media (max-width: 680px) {
+  .picture-template-dialog .dialog-inner { flex-direction: column; }
+  .dialog.picture-template-dialog .dside { width: 100%; height: 34%; padding: 0; }
+  .picture-template-dialog .picker-side {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .picture-template-dialog .dfoot { padding: 8px 12px; }
+}

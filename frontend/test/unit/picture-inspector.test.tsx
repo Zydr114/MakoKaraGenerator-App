@@ -103,8 +103,15 @@ it('同一选区的位置、模板和样式同时可用，展开详细属性不�
   const position = active().querySelector('[data-position]');
   expect(position).toBeTruthy();
   expect(active().querySelector('[data-layout]')).toBeNull();
-  expect(active().querySelector('.picture-template-toggle')?.getAttribute('aria-expanded')).toBe('false');
-  expect(active().querySelector('.template-grp, .appearance-parameters, .basic-toolbar')).toBeNull();
+  const choose = active().querySelector<HTMLButtonElement>('.template-grp .template-pick')!;
+  expect(choose.getAttribute('aria-haspopup')).toBe('dialog');
+  await act(async () => choose.click());
+  expect(document.querySelector('.template-picker [role="dialog"] .template-card')).toBeTruthy();
+  expect(active().querySelector('.template-card')).toBeNull();
+  const cancel = [...document.querySelectorAll<HTMLButtonElement>('.template-picker button')].find(b => b.textContent === '取消')!;
+  await act(async () => cancel.click());
+  expect(document.querySelector('.template-picker')).toBeNull();
+  expect(active().querySelector('.appearance-parameters, .basic-toolbar')).toBeNull();
   expect(active().querySelector('.picture-fills')).toBeTruthy();
   await click('填充详情');
   expect(active().querySelector('.picture-fills')).toBeNull();

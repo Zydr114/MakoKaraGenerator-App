@@ -289,6 +289,12 @@ describe('恢复候选', () => {
     expect(sortCandidates(list, 'song').map((c) => c.recoveryId)).toEqual(['b']);
   });
 
+  it('仅根据恢复标识识别可反复打开为独立副本的 Agent 轮前恢复点', () => {
+    const candidate = { recoveryId: 'recovery-mcp-abc', projectName: '[MCP R2] 我的歌', savedAtUtc: at(new Date(2026, 9, 26, 14, 20)), hasOriginalPath: false };
+    expect(candidateDescription(candidate, now)).toBe('今天 14:20 · Agent 轮前恢复点 · 可反复打开独立副本');
+    expect(candidateDescription({ ...candidate, recoveryId: 'recovery-ordinary' }, now)).toBe('今天 14:20 · 还没有保存位置');
+  });
+
   it('时间写成今天、昨天、月日，不是今年加年份', () => {
     expect(formatSavedAt(at(new Date(2026, 9, 26, 14, 20)), now)).toBe('今天 14:20');
     expect(formatSavedAt(at(new Date(2026, 9, 25, 9, 5)), now)).toBe('昨天 09:05');

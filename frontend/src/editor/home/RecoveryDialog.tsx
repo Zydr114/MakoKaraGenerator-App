@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { RecoveryCandidate } from '../../protocol';
 import { client } from '../connection';
-import { candidateDescription, sortCandidates } from '../model/recovery';
+import { candidateDescription, isAgentCheckpoint, sortCandidates } from '../model/recovery';
 import { EditorSession, errorText } from '../session/editor-session';
 import { recoverProject } from '../session/project-files';
 import { List } from '../ui/collections';
@@ -43,8 +43,9 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
 
   const now = new Date();
   const shown: Row[] = sortCandidates(candidates ?? [], query).map((c) => ({ ...c, id: c.recoveryId }));
+  const current = shown.find(c => c.id === selected);
 
-  const submit = async (recoveryId = selected) => {
+  const submit = async (recoveryId = current?.id) => {
     if (!recoveryId || busy !== null) return;
     setError(null);
     setBusy('正在恢复');
@@ -63,9 +64,9 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
     <FormDialog
       open={props.open}
       headline="从备份恢复"
-      description="Server 上次退出时没有保存的工程会留下备份。恢复后是一个新打开的工程，撤销记录不会恢复。"
-      submitText="恢复"
-      submitDisabled={!selected}
+      description="这里列出上次退出时未保存的工程备份和 Agent 每轮编辑前的恢复点。恢复点可反复打开为独立副本，不覆盖原工程。所有备份均不含撤销记录。"
+      submitText={current && isAgentCheckpoint(current) ? '打开独立副本' : '恢复'}
+      submitDisabled={!current}
       busy={busy !== null}
       onSubmit={() => void submit()}
       onClose={props.onClose}
@@ -82,7 +83,7 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
             label="备份"
             items={shown}
             textValue={(c) => c.projectName}
-            selectedKeys={selected ? [selected] : []}
+            selectedKeys={current ? [current.id] : []}
             onSelectionChange={(keys) => setSelected((([key]) => (key === undefined ? null : String(key)))([...keys]))}
             onAction={(key) => void submit(String(key))}
             disabledKeys={busy !== null ? shown.map((c) => c.id) : []}
@@ -92,7 +93,7 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
           >
             {(c) => (
               <>
-                <Icon name="settings_backup_restore" className="recovery-icon" />
+                <Icon name={isAgentCheckpoint(c) ? 'link' : 'settings_backup_restore'} className="recovery-icon" />
                 <span className="recovery-text" data-recovery-id={c.recoveryId}>
                   <span className="recovery-name">{c.projectName}</span>
                   <span className="recovery-meta">{candidateDescription(c, now)}</span>

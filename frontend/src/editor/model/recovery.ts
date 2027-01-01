@@ -25,6 +25,13 @@ export function formatSavedAt(savedAtUtc: string, now: Date = new Date()): strin
   return at.getFullYear() === now.getFullYear() ? date : `${at.getFullYear()}年${date}`;
 }
 
+/** 仅按宿主生成的恢复标识区分，工程名可能恰好包含 [MCP R…]。 */
+export function isAgentCheckpoint(candidate: RecoveryCandidate): boolean {
+  return candidate.recoveryId.startsWith('recovery-mcp-');
+}
+
 export function candidateDescription(candidate: RecoveryCandidate, now?: Date): string {
-  return `${formatSavedAt(candidate.savedAtUtc, now)} · ${candidate.hasOriginalPath ? '记得原来的保存位置' : '还没有保存位置'}`;
+  const saved = formatSavedAt(candidate.savedAtUtc, now);
+  if (isAgentCheckpoint(candidate)) return `${saved} · Agent 轮前恢复点 · 可反复打开独立副本`;
+  return `${saved} · ${candidate.hasOriginalPath ? '记得原来的保存位置' : '还没有保存位置'}`;
 }

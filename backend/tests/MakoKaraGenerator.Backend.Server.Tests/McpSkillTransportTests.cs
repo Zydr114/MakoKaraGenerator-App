@@ -70,6 +70,7 @@ public sealed partial class McpTransportTests
         await using var agent = await Connect(await Issue(f));
         foreach (string invalid in new[] { "../SKILL.md", "references/preview.md", "file:///tmp/example", "typo" })
             Assert.True((await agent.CallToolAsync("mako_help", new Dictionary<string, object?> { ["topic"] = invalid })).IsError);
+        HashSet<string> documented = new(StringComparer.Ordinal);
         var tools = (await agent.ListToolsAsync()).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
         var index = Data(await agent.CallToolAsync("mako_help"));
         foreach (var entry in index.GetProperty("topics").EnumerateArray())
@@ -77,8 +78,9 @@ public sealed partial class McpTransportTests
             var resource = await agent.ReadResourceAsync(entry.GetProperty("uri").GetString()!);
             string text = Assert.IsType<TextResourceContents>(Assert.Single(resource.Contents)).Text;
             foreach (Match match in SkillToolName().Matches(text))
-                Assert.Contains(match.Value, tools);
+                documented.Add(match.Value);
         }
+        Assert.Equal(tools.Order(StringComparer.Ordinal), documented.Order(StringComparer.Ordinal));
     }
 
     private static string SkillHash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

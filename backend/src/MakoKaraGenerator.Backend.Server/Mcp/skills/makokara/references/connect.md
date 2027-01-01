@@ -50,3 +50,5 @@ for (const part of sample.content) if (part.type === 'image') image(part)
 ## 需要用户接手
 
 任务涉及新建、打开、恢复、最近工程或关闭时，使用 `mako_request_user` 传 `bindingId`、`expectedRevision`、`operationId` 和 `action=new/open/recover/recent/close`。不要传入路径。请求共享已有草稿用 `action=shareDraft`，需要库权限。一次只发一个请求，用 `mako_status` 查看 `pendingRequest` 和 `lastUserResponse`。用户拒绝或取消时停止。接受表示将操作交给用户，不代表已切换工程。旧工程关闭后旧绑定失效，必须等用户为新工程重新授权。
+
+用户要求断开时，使用 `mako_detach({bindingId})` 撤销此次授权。短暂断线时先检查原连接，不要用撤销代替重连。

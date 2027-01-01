@@ -78,7 +78,7 @@ internal sealed partial class MakoTools
         }, cancellationToken);
 
     [McpServerTool(Name = "mako_edit", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("向当前工程原子提交一组编辑，可一次撤销。用 mako_describe 查询具名命令。重试须原样复用 operationId，用户修改后停止并重新核对。")]
+    [Description("向当前工程原子提交一组编辑，可一次撤销。应用或更新模板后检查 styleDiagnostics，shadowed 表示模板值未生效。用 mako_describe 查询具名命令。重试须原样复用 operationId，用户修改后停止并重新核对。")]
     public Task<CallToolResult> Edit(string bindingId, string roundId, string expectedRevision, string operationId,
         [Description("1 至 128 个具名命令对象，每项必须有 type。")] JsonElement[] edits, CancellationToken cancellationToken)
     {
@@ -123,6 +123,17 @@ internal sealed partial class MakoTools
                 grant.LastEditRevision = receipt.ProjectRevision;
                 grant.Round = round.Advance(command.Type, receipt.ProjectRevision);
             }
-            return Output(receipt);
+            string[] applications = [.. (receipt.EditResults ?? [])
+                .Where(edit => edit.Type is "presetApplications.apply" or "presetApplications.update")
+                .SelectMany(edit => edit.PresetApplicationResult?.ApplicationIds ?? []).Distinct(StringComparer.Ordinal)];
+            if (applications.Length == 0) return Output(receipt);
+
+            // Only enrich a successful native receipt, after its semantic fingerprint has been checked.
+            var diagnostics = await grant.StyleReceipt(metadata, grants.Now,
+                () => StyleDiagnostics(grant, receipt.ProjectRevision, applications, canWrite)).ConfigureAwait(false);
+            if (!canWrite()) return Output(receipt);
+            var output = JsonSerializer.SerializeToNode(receipt, Wire)!.AsObject();
+            output["styleDiagnostics"] = System.Text.Json.Nodes.JsonNode.Parse(diagnostics);
+            return Output(output);
         }, cancellationToken);
 }

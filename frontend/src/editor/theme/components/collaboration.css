@@ -28,7 +28,7 @@
   background: rgb(255 200 20 / 16%);
 }
 .review-scrub input { accent-color: var(--primary); }
-.review-scrub > span { background: var(--warn); }
+.review-scrub > span:not(.annotation-range) { background: var(--warn); }
 .review-note {
   border: 1px solid var(--line);
   border-radius: var(--radius-tile);

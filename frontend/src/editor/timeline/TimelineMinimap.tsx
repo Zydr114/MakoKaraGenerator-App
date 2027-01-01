@@ -1,7 +1,7 @@
 // 顶部迷你总览条（Minimap，24px）：展示全曲缩略波形、当前视口滑块与播放头细线；
 // 支持拖中间滑块平移、拖左右手柄缩放、点击空白处瞬跳。
 
-import { memo, useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
 import type { PeakSource } from '../model/peaks';
@@ -20,6 +20,7 @@ export interface AnnotationMarker {
   id: string;
   label: string;
   timeUs: number;
+  endTimeUs?: number;
   selected: boolean;
   onSelect: () => void;
 }
@@ -27,9 +28,16 @@ export interface AnnotationMarker {
 /** 放在波形旁边，点击标记只定位批注，不触发总览平移和缩放。 */
 export function AnnotationMarkers({ markers, durationUs }: { markers: readonly AnnotationMarker[]; durationUs: number }) {
   if (!(durationUs > 0)) return null;
-  return markers.map(mark => <AriaButton key={mark.id} className="annotation-marker"
-    aria-label={mark.label} data-selected={mark.selected || undefined}
-    style={{ left: Math.min(100, 100 * mark.timeUs / durationUs) + '%' }} onPress={mark.onSelect} />);
+  const percent = (us: number) => Math.min(100, 100 * us / durationUs);
+  return markers.map(mark => {
+    const left = percent(mark.timeUs);
+    return <Fragment key={mark.id}>
+      {mark.endTimeUs !== undefined && <span className="annotation-range" aria-hidden data-selected={mark.selected || undefined}
+        style={{ left: left + '%', width: (percent(mark.endTimeUs) - left) + '%' }} />}
+      <AriaButton className="annotation-marker" aria-label={mark.label} data-selected={mark.selected || undefined}
+        style={{ left: left + '%' }} onPress={mark.onSelect} />
+    </Fragment>;
+  });
 }
 const HANDLE_HIT_PX = 12;
 const MIN_WINDOW_PX = 36;

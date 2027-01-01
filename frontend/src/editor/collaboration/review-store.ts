@@ -46,7 +46,7 @@ export function reviewContent(round: ReviewRoundDto): ReviewContent {
   return { notes: round.notes, feedback: round.feedback ?? '' };
 }
 
-export function invalidReview(content: ReviewContent) {
+export function invalidReview(content: ReviewContent, frameCount = Infinity) {
   if (content.feedback.length > 4000) return '总体意见最多 4000 字。';
   if (content.notes.length > 100) return '每轮最多 100 条批注。';
   for (const [index, note] of content.notes.entries()) {
@@ -56,7 +56,12 @@ export function invalidReview(content: ReviewContent) {
       .some(id => id !== undefined && (!id.trim() || id.length > 256))) {
       return name + ' 关联对象无效，请重新选择。';
     }
-    if ((note.region && note.frameIndex === undefined) || (note.scope === 'region' && !note.region)) return name + ' 请在暂停画面内框选区域。';
+    const { frameIndex: start, endFrameIndex: end } = note;
+    if (start !== undefined && (!Number.isSafeInteger(start) || start < 0 || start >= frameCount)) return name + ' 起点超出画面范围。';
+    if (end !== undefined && (start === undefined || !Number.isSafeInteger(end) || end <= start || end >= frameCount)) {
+      return name + ' 请选择起点之后的有效终点。';
+    }
+    if ((note.region && start === undefined) || (note.scope === 'region' && !note.region)) return name + ' 请在暂停画面内框选区域。';
     if ((note.branchId || note.lineId || note.tokenId || note.scope === 'line') && (!note.branchId?.trim() || !note.lineId?.trim())) {
       return name + ' 请重新选择歌词行。';
     }
@@ -129,7 +134,7 @@ export class ReviewStore {
     const round = state.data?.rounds[0];
     if (!round || round.state !== 'pending' || (id && id !== round.roundId)) return;
     const draft = state.drafts.get(round.roundId);
-    if (!draft || draft.base !== round.reviewRevision || invalidReview(draft)) return;
+    if (!draft || draft.base !== round.reviewRevision || invalidReview(draft, reviewSource(round)?.frameCount)) return;
     await this.write(round, { action: 'draft', feedback: draft.feedback, notes: draft.notes }, draft);
   }
 

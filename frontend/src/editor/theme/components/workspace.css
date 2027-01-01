@@ -113,6 +113,15 @@
 .timeline-minimap {
   line-height: 0;
 }
+.annotation-range {
+  background: var(--warn);
+  border-inline-end: 2px solid var(--stage-ink);
+  opacity: .75;
+}
+.annotation-range[data-selected] {
+  background: var(--stage-ink);
+  opacity: 1;
+}
 .annotation-marker {
   border-radius: 0 0 var(--radius-button) var(--radius-button);
   border: 1px solid var(--stage);

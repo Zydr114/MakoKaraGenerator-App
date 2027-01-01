@@ -7,16 +7,18 @@ import { micros, revision, type CollaborationResponse, type McpGrantDto, type Re
 import { McpGrantStore } from '../../src/editor/collaboration/mcp-grants';
 import { usePictureReview } from '../../src/editor/collaboration/ReviewDesk';
 import { bindNote } from '../../src/editor/collaboration/ReviewNotes';
+import type { AudioController } from '../../src/editor/audio/audio-controller';
 import type { PreviewPanel } from '../../src/editor/preview/PreviewPanel';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { installTheme } from '../../src/editor/theme/theme-store';
 
 let stale = false;
+let playbackUs: number | undefined;
 vi.mock('../../src/editor/preview/PreviewPanel', () => ({
   PreviewPanel: (props: ComponentProps<typeof PreviewPanel>) => <div className="preview-frame" data-us={props.pausedFrameUs}>
     {props.replacement ? <img alt="历史帧" src={props.replacement.imageUrl} /> : null}
-    {props.overlay?.(props.pausedFrameUs === undefined ? undefined : {
-      revision: props.session.latestRevision, timeUs: props.pausedFrameUs + (stale ? 1 : 0),
+    {props.overlay?.(props.pausedFrameUs === undefined && playbackUs === undefined ? undefined : {
+      revision: props.session.latestRevision, timeUs: (props.pausedFrameUs ?? playbackUs!) + (stale ? 1 : 0),
     })}
   </div>,
 }));
@@ -38,13 +40,14 @@ const read = vi.fn<MakoClient['collaboration']['read']>();
 const change = vi.fn<MakoClient['collaboration']['change']>();
 const frame = vi.fn<MakoClient['collaboration']['frame']>();
 let store: McpGrantStore;
+let audio: AudioController | null;
 let session: EditorSession;
 let root: Root;
 let host: HTMLDivElement;
 const token = { kind: 'token', lineId: 'unique-line-id', branchId: 'unique-branch-id', tokenId: 'unique-token-id' } as const;
 
 function Workspace() {
-  const review = usePictureReview(session, null, store, token, false);
+  const review = usePictureReview(session, audio, store, token, false);
   return <>{review.bar}{review.canvas}{review.inspector}</>;
 }
 async function render() { await act(async () => root.render(<Workspace />)); }
@@ -69,6 +72,8 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   installTheme();
   stale = false;
+  audio = null;
+  playbackUs = undefined;
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
   session = {
@@ -191,6 +196,77 @@ it('偏离版本后只读取对应历史帧，换帧取消旧请求，过期返�
   expect(host.querySelector('img')?.src).toBe(url);
   expect(host.textContent).toContain('确认版本对齐');
   expect(host.textContent).not.toContain('批注此帧');
+});
+
+const regionNote = {
+  annotationId: 'n', text: '入场慢一些', intent: 'change', scope: 'region', frameIndex: 1,
+  region: { x: 0.1, y: 0, width: 0.9, height: 0.5 },
+} as const;
+
+it('前后帧均可调整区间，在末帧定位、关联歌词、保存草稿、恢复单帧时保留原框选', async () => {
+  read.mockResolvedValue(snapshot({ ...round, notes: [regionNote] }));
+  change.mockResolvedValueOnce(snapshot({ ...round, reviewRevision: revision('2'), notes: [{ ...regionNote, endFrameIndex: 3 }] }));
+  await state({});
+  await render();
+  await click('批注');
+  await click('定位批注 1');
+  await click('下一帧');
+  expect(host.querySelector('.review-box')).toBeNull();
+  stale = true;
+  await render();
+  await click('设为终点');
+  expect(host.querySelector('.annotation-range')).toBeNull();
+  stale = false;
+  await click('下一帧');
+  await click('设为终点');
+  expect(host.querySelector('.review-box')).toBeTruthy();
+  const range = host.querySelector<HTMLElement>('.annotation-range')!;
+  expect(parseFloat(range.style.width)).toBeCloseTo(75);
+  await click('上一帧');
+  expect(host.querySelector('.review-box')).toBeTruthy();
+  await click('关联选中项');
+  await click('定位起点');
+  expect(host.querySelector('.preview-frame')?.getAttribute('data-us')).toBe('33366');
+  await click('上一帧');
+  expect(host.querySelector('.review-box')).toBeNull();
+  await click('设为起点');
+  expect(host.querySelector('.review-box')).toBeTruthy();
+  await click('下一帧');
+  await click('设为起点');
+  await click('定位终点');
+  expect(host.querySelector('.preview-frame')?.getAttribute('data-us')).toBe('100100');
+  await click('保存草稿');
+  expect(change).toHaveBeenCalledWith('p', expect.objectContaining({ notes: [expect.objectContaining({
+    scope: 'line', tokenId: token.tokenId, region: regionNote.region, frameIndex: 1, endFrameIndex: 3,
+  })] }));
+  await click('恢复单帧');
+  expect(host.querySelector('.annotation-range')).toBeNull();
+  expect(host.querySelector('.review-box')).toBeNull();
+  await click('定位批注 1');
+  expect(host.querySelector('.review-box')).toBeTruthy();
+});
+
+it('播放中按实际送显时间显示闭区间，不能添加或改定端点', async () => {
+  const state$ = new ObservableValue({ status: 'ready', durationUs: 133467, playing: false });
+  const timelineReset$ = new ObservableValue(0);
+  audio = { state$, timelineReset$, pause: vi.fn(), seek: vi.fn(), playheadUs: () => 0,
+    get playing() { return state$.get().playing; } } as unknown as AudioController;
+  read.mockResolvedValue(snapshot({ ...round, notes: [{ ...regionNote, endFrameIndex: 2 }] }));
+  await state({});
+  await render();
+  await click('批注');
+  await click('定位起点');
+  playbackUs = 80000;
+  await act(async () => state$.update(s => ({ ...s, playing: true })));
+  expect(host.querySelector('.review-box')).toBeTruthy();
+  expect(host.querySelector('.annotation-overlay')?.getAttribute('data-ready')).toBe('false');
+  await click('设为起点');
+  draw(10, 50, 90, 60);
+  expect(host.querySelectorAll('.review-note')).toHaveLength(1);
+  playbackUs = 100100;
+  await render();
+  expect(host.querySelector('.review-box')).toBeNull();
+  expect(change).not.toHaveBeenCalled();
 });
 
 it('修订 7 的待审快照验明后重开为 0，允许在新会话中关联并批注，再次到 7 不复用旧画面', async () => {

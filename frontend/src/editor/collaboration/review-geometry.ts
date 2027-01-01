@@ -1,9 +1,14 @@
-import type { ReviewFilmDto, ReviewRegionDto } from '../../protocol';
+import type { ReviewFilmDto, ReviewNoteDto, ReviewRegionDto } from '../../protocol';
 
 type Rate = Pick<ReviewFilmDto, 'fpsNumerator' | 'fpsDenominator' | 'frameCount'>;
 type Size = Pick<ReviewFilmDto, 'width' | 'height'>;
 export interface VideoBounds extends Size { left: number; top: number }
 export interface VideoPoint { x: number; y: number }
+
+/** 批注两端均包含在内。没有帧的工程意见不叠加在画面上。 */
+export function noteAtFrame(note: ReviewNoteDto, frame: number) {
+  return note.frameIndex !== undefined && frame >= note.frameIndex && frame <= (note.endFrameIndex ?? note.frameIndex);
+}
 
 /** 与送审制品固定的 CompositionFramePlan 相同，帧号从零计，起始时刻向下取整。 */
 export function frameTimeUs(film: Rate, frame: number): number {

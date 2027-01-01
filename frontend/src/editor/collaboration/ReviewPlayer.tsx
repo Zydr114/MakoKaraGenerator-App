@@ -3,7 +3,7 @@ import { microsToNumber, type ReviewFilmDto, type ReviewNoteDto } from '../../pr
 import { formatTime, US_PER_SECOND } from '../model/time';
 import { Button, IconButton } from '../ui/Button';
 import { ProgressBar, Tag } from '../ui/indicators';
-import { decodedFrame, frameTimeUs, videoBounds } from './review-geometry';
+import { decodedFrame, frameTimeUs, noteAtFrame, videoBounds } from './review-geometry';
 import { Box } from './AnnotationPreview';
 import { readReviewMedia, type PlaybackSource } from './review-media';
 import type { ReviewStore } from './review-store';
@@ -110,7 +110,7 @@ export function ReviewPlayer({ ref, film, store, notes, selectedId }: PlayerProp
   };
   const fail = (message: string) => { setError(message); };
   const bounds = videoBounds({ left: 0, top: 0, ...size }, film);
-  const boxes = paused && frame !== undefined ? notes.filter(n => n.frameIndex === frame && n.region) : [];
+  const boxes = frame !== undefined ? notes.filter(n => noteAtFrame(n, frame) && n.region) : [];
   return (
     <div className="review-player">
       <div className="review-stage">

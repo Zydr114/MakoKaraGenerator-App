@@ -58,6 +58,21 @@ it('拒绝将另一修订的主动批注回执当作当前画面', async () => {
   expect(store.state$.get().writeError).toBeTruthy();
 });
 
+it('区间要求整数起点和更晚的有效终点，拒绝向宿主发送越界草稿', async () => {
+  const note = { annotationId: 'n', text: '动态', intent: 'change', scope: 'project' } as const;
+  for (const interval of [{ endFrameIndex: 2 }, { frameIndex: 1, endFrameIndex: 1 },
+    { frameIndex: 1, endFrameIndex: 0 }, { frameIndex: -1 }, { frameIndex: 3 },
+    { frameIndex: 0.1, endFrameIndex: 2 }, { frameIndex: 0, endFrameIndex: 2.1 }, { frameIndex: 0, endFrameIndex: 3 }]) {
+    const draft = { feedback: '', notes: [{ ...note, ...interval }] };
+    expect(invalidReview(draft, film.frameCount)).toBeTruthy();
+    store.edit(round, draft);
+    await store.flush();
+  }
+  expect(change).not.toHaveBeenCalled();
+  expect(invalidReview({ feedback: '', notes: [note, { ...note, frameIndex: 2 },
+    { ...note, frameIndex: 0, endFrameIndex: 2 }] }, film.frameCount)).toBeUndefined();
+});
+
 it('主动批注回执匹配重开后的来源修订，保留已恢复的待审轮，原会话同号修订不再命中', async () => {
   const preview = { ...film, sourceSha256: film.sha256 };
   const restored = snapshot({ preview, alignedRevision: revision('0') });

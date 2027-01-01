@@ -8,7 +8,7 @@ import type { EditorSession } from '../session/editor-session';
 import { AnnotationMarkers, type AnnotationMarker } from '../timeline/TimelineMinimap';
 import { Button, IconButton } from '../ui/Button';
 import { useObjectUrl, useObservable, useObservableSelector } from '../ui/hooks';
-import { frameAtTimeUs, frameTimeUs, pointRegion, videoPoint, videoRegion, type VideoPoint } from './review-geometry';
+import { frameAtTimeUs, frameTimeUs, noteAtFrame, pointRegion, videoPoint, videoRegion, type VideoPoint } from './review-geometry';
 import type { PlayerHandle } from './ReviewPlayer';
 import type { ReviewStore } from './review-store';
 
@@ -19,6 +19,11 @@ interface Marks {
   onMark: (frame: number, region?: ReviewRegionDto) => void;
 }
 
+export interface PausedFrame {
+  frame: number;
+  stillCurrent(): boolean;
+}
+
 export function Box({ region, label, active }: { region: ReviewRegionDto; label?: string; active: boolean }) {
   return <span className="review-box" data-active={active || undefined} style={{
     left: region.x * 100 + '%', top: region.y * 100 + '%', width: region.width * 100 + '%', height: region.height * 100 + '%',
@@ -27,15 +32,16 @@ export function Box({ region, label, active }: { region: ReviewRegionDto; label?
 
 /** 只覆盖 PreviewStage 的真实画幅。定位、修订、暂停状态变化会卸载该手势。 */
 function AnnotationOverlay({ notes, selectedId, editable, onMark, frame, onReady }: Marks & {
-  frame: number | undefined; onReady: (value: number | undefined) => void;
+  frame: number | undefined; onReady: ((value: number | undefined) => void) | undefined;
 }) {
   const drag = useRef<{ start: VideoPoint; pointer: number }>(null);
   const [region, setRegion] = useState<ReviewRegionDto>();
   const ready = frame !== undefined && editable;
   useLayoutEffect(() => {
-    onReady(ready ? frame : undefined);
+    if (!onReady) return;
+    onReady(frame);
     return () => onReady(undefined);
-  }, [frame, ready, onReady]);
+  }, [frame, onReady]);
   const point = (e: PointerEvent<HTMLDivElement>) =>
     videoPoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
   const clear = () => { drag.current = null; setRegion(undefined); };
@@ -58,7 +64,7 @@ function AnnotationOverlay({ notes, selectedId, editable, onMark, frame, onReady
   };
   return <div className="annotation-overlay" data-ready={ready} onPointerDown={down}
     onPointerMove={e => move(e)} onPointerUp={e => move(e, true)} onPointerCancel={clear} onLostPointerCapture={clear}>
-    {frame !== undefined && notes.map((note, i) => note.frameIndex === frame && note.region &&
+    {frame !== undefined && notes.map((note, i) => noteAtFrame(note, frame) && note.region &&
       <Box key={note.annotationId} region={note.region} active={selectedId === note.annotationId} label={String(i + 1)} />)}
     {region && <Box region={region} active />}
   </div>;
@@ -89,9 +95,10 @@ function useHistoryFrame(store: ReviewStore, artifact: string | undefined, frame
 
 const SILENT = new ObservableValue<AudioState>({ status: 'loading', durationUs: 0, playing: false, rate: 1, preservePitch: true });
 const NO_SEEK = new ObservableValue(0);
-export function AnnotationPreview({ session, audio, store, preview, revision, history, ref, markers, ...marks }: Marks & {
+export function AnnotationPreview({ session, audio, store, preview, revision, history, ref, markers, onPausedFrame, ...marks }: Marks & {
   session: EditorSession; audio: AudioController | null; store: ReviewStore; preview: ReviewPreviewDto;
   revision: Revision; history: boolean; ref: Ref<PlayerHandle>; markers: AnnotationMarker[];
+  onPausedFrame: (paused: PausedFrame | undefined) => void;
 }) {
   const playing = useObservableSelector(audio?.state$ ?? SILENT, s => s.playing);
   const hasTimeline = useObservableSelector(audio?.state$ ?? SILENT, s => s.status === 'ready' && s.durationUs > 0);
@@ -101,6 +108,13 @@ export function AnnotationPreview({ session, audio, store, preview, revision, hi
   useEffect(() => { if (playing || pin?.reset !== reset) setPin(undefined); }, [playing, reset, pin]);
   const frame = pin?.reset === reset ? pin.frame : frameAtTimeUs(preview, audio?.playheadUs() ?? 0);
   const us = frameTimeUs(preview, frame);
+  // 只有实际显示的本轮成片帧可定区间，不能把已移动的播放头当作最近显示的一帧。
+  useLayoutEffect(() => {
+    if (history || playing || ready !== frame) return;
+    onPausedFrame({ frame, stillCurrent: () => !audio?.playing && session.latestRevision === revision &&
+      (!audio || audio.timelineReset$.get() === reset) });
+    return () => onPausedFrame(undefined);
+  }, [onPausedFrame, history, playing, ready, frame, audio, reset, session, revision]);
   const seek = (index: number) => {
     const frame = Math.max(0, Math.min(preview.frameCount - 1, index));
     audio?.pause();
@@ -135,9 +149,14 @@ export function AnnotationPreview({ session, audio, store, preview, revision, hi
     </div>
     <PreviewPanel session={session} audio={audio} pausedFrameUs={!history && !playing ? us : undefined} replacement={replacement}
       overlay={shown => {
-        const matched = history ? !!png.imageUrl : !playing && shown?.revision === revision && shown.timeUs === us;
-        return <AnnotationOverlay key={reset + '/' + frame + '/' + matched + '/' + marks.editable}
-          {...marks} frame={matched ? frame : undefined} onReady={setReady} onMark={mark} />;
+        let visible: number | undefined;
+        if (history) visible = png.imageUrl ? frame : undefined;
+        else if (shown?.revision === revision) {
+          if (playing && shown.timeUs < microsToNumber(preview.durationUs)) visible = frameAtTimeUs(preview, shown.timeUs);
+          if (!playing && shown.timeUs === us) visible = frame;
+        }
+        return <AnnotationOverlay key={reset + '/' + frame + '/' + (visible !== undefined) + '/' + playing + '/' + marks.editable}
+          {...marks} editable={!playing && marks.editable} frame={visible} onReady={playing ? undefined : setReady} onMark={mark} />;
       }} />
   </>;
 }

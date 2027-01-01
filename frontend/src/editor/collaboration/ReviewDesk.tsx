@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReviewRegionDto, ReviewRoundDto } from '../../protocol';
+import { microsToNumber, type ReviewRegionDto, type ReviewRoundDto } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import type { AppearanceTarget } from '../model/appearance-targets';
 import { PreviewPanel } from '../preview/PreviewPanel';
@@ -9,13 +9,13 @@ import { confirmAction } from '../ui/dialogs';
 import { Select } from '../ui/fields';
 import { useObservable } from '../ui/hooks';
 import { Tag } from '../ui/indicators';
-import { AnnotationPreview } from './AnnotationPreview';
+import { AnnotationPreview, type PausedFrame } from './AnnotationPreview';
 import { hasAttachedAgent, NO_MCP, type McpGrantStore } from './mcp-grants';
 import { bindNote, ReviewNotes } from './ReviewNotes';
 import { ReviewPlayer, type PlayerHandle } from './ReviewPlayer';
 import { frameTimeUs } from './review-geometry';
 import { forSession } from './review-registry';
-import { alignmentTarget, canStartReview, invalidReview, matchesReviewSource, NO_REVIEW, reviewContent, type ReviewStore, type Decision } from './review-store';
+import { alignmentTarget, canStartReview, invalidReview, matchesReviewSource, NO_REVIEW, reviewContent, reviewSource, type ReviewStore, type Decision } from './review-store';
 import '../theme/collaboration.css';
 
 const states = { rendering: '准备中', failed: '准备失败', pending: '待反馈', submitted: '意见已提交', approved: '协作已完成' };
@@ -34,6 +34,7 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
   const [open, setOpen] = useState(false);
   const [historyId, setHistory] = useState<string>();
   const [selected, select] = useState<string>();
+  const [pausedFrame, setPausedFrame] = useState<PausedFrame>();
   const player = useRef<PlayerHandle>(null);
   const rounds = state.data?.rounds ?? [];
   const head = rounds[0];
@@ -101,11 +102,14 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
   const preview = round?.preview;
   const markers = preview && content ? content.notes.flatMap((note, index) => note.frameIndex === undefined ? [] : [{
     id: note.annotationId, timeUs: frameTimeUs(preview, note.frameIndex), label: '定位批注 ' + (index + 1),
+    // 时间轴涂色覆盖终点帧完整时长。
+    ...(note.endFrameIndex !== undefined && { endTimeUs: note.endFrameIndex + 1 === preview.frameCount
+      ? microsToNumber(preview.durationUs) : frameTimeUs(preview, note.endFrameIndex + 1) }),
     selected: selected === note.annotationId, onSelect: () => locate(note.annotationId, note.frameIndex),
   }]) : [];
   const canvas = preview && round && content ? <AnnotationPreview key={preview.artifactId + '/' + history}
     session={session} store={store} audio={history ? null : audio} ref={player} history={history} preview={preview}
-    revision={current} notes={content.notes} selectedId={selected} editable={canMark} markers={markers} onMark={mark} />
+    revision={current} notes={content.notes} selectedId={selected} editable={canMark} markers={markers} onMark={mark} onPausedFrame={setPausedFrame} />
     : round?.film && content ? <PreviewPanel session={session} audio={null}
       replacement={{ title: '历史成片', placeholder: '', imageUrl: undefined, hint: '', content:
         <ReviewPlayer key={round.film.artifactId} ref={player} film={round.film} store={store} notes={content.notes} selectedId={selected} /> }} />
@@ -131,7 +135,7 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
     {previous && <Button size="sm" variant="tonal" onPress={() => show(previous.roundId)}>查看上一轮意见</Button>}
     {round && content && (preview || round.film) && <>
       <ReviewNotes session={session} target={target} round={round} content={content} current={!history} editable={editable} selectedId={selected}
-        onAdd={canMark ? () => mark() : undefined} onSelect={locate} onChange={next => store.edit(round, next)} />
+        pausedFrame={pausedFrame} onAdd={canMark ? () => mark() : undefined} onSelect={locate} onChange={next => store.edit(round, next)} />
       <ReviewActions session={session} round={round} store={store} conflict={conflict} />
     </>}
   </aside>;
@@ -148,7 +152,7 @@ function ReviewActions({ session, round, store, conflict }: {
   const canAlign = alignmentTarget(state.data?.rounds)?.roundId === round.roundId;
   const draft = state.drafts.get(round.roundId);
   const content = draft ?? reviewContent(round);
-  const issue = invalidReview(content);
+  const issue = invalidReview(content, reviewSource(round)?.frameCount);
   const needsAlignment = (round.alignedRevision ?? round.projectRevision) !== current;
   const disabled = !!state.writing || !!draft || state.loadError;
   const decide = async (action: Decision) => {

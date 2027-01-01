@@ -36,7 +36,7 @@ function mountMinimap(viewport: Viewport, durationUs = 100_000_000, onSelect?: (
   act(() => {
     root.render(
       <TimelineMinimap
-        annotationMarkers={onSelect && [{ id: 'n', label: '定位批注 1', timeUs: 6_000_000, selected: true, onSelect }]}
+        annotationMarkers={onSelect && [{ id: 'n', label: '定位批注 1', timeUs: 6_000_000, endTimeUs: 15_000_000, selected: true, onSelect }]}
         durationUs={durationUs}
         viewport={viewport}
         playheadUs={0}
@@ -78,6 +78,9 @@ describe('TimelineMinimap 24px target size and handle separation', () => {
     const { canvas, onViewportChange } = mountMinimap({ startUs: 9_000_000, usPerPx: 20_000, widthPx: 200 }, 12_000_000, onSelect);
     const button = canvas.parentElement!.querySelector<HTMLButtonElement>('.annotation-marker')!;
     expect(button.style.left).toBe('50%');
+    const range = canvas.parentElement!.querySelector<HTMLElement>('.annotation-range')!;
+    expect(range.style.left).toBe('50%');
+    expect(range.style.width).toBe('50%');
     act(() => button.click());
     expect(onSelect).toHaveBeenCalledOnce();
     expect(onViewportChange).not.toHaveBeenCalled();

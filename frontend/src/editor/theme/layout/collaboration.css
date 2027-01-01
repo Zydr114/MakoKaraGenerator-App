@@ -77,7 +77,7 @@
 .review-box { position: absolute; pointer-events: none; }
 .review-scrub { position: relative; display: grid; align-items: center; }
 .review-scrub input { width: 100%; margin: 0; cursor: pointer; }
-.review-scrub > span {
+.review-scrub > span:not(.annotation-range) {
   position: absolute;
   width: 3px;
   height: 10px;

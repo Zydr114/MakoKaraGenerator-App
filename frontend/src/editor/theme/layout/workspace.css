@@ -233,6 +233,12 @@
   width: 100%;
   flex: none;
 }
+.annotation-range {
+  position: absolute;
+  top: 2px;
+  height: 5px;
+  pointer-events: none;
+}
 .annotation-marker {
   position: absolute;
   top: 0;

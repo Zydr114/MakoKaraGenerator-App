@@ -14,7 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mountMinimap(viewport: Viewport, durationUs = 100_000_000) {
+function mountMinimap(viewport: Viewport, durationUs = 100_000_000, onSelect?: () => void) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
@@ -36,6 +36,7 @@ function mountMinimap(viewport: Viewport, durationUs = 100_000_000) {
   act(() => {
     root.render(
       <TimelineMinimap
+        annotationMarkers={onSelect && [{ id: 'n', label: '定位批注 1', timeUs: 6_000_000, selected: true, onSelect }]}
         durationUs={durationUs}
         viewport={viewport}
         playheadUs={0}
@@ -72,6 +73,15 @@ function pointerEvent(type: string, clientX: number, pointerId = 1) {
 }
 
 describe('TimelineMinimap 24px target size and handle separation', () => {
+  it('批注在全曲时基定位，点击时不会拖动总览窗口', () => {
+    const onSelect = vi.fn();
+    const { canvas, onViewportChange } = mountMinimap({ startUs: 9_000_000, usPerPx: 20_000, widthPx: 200 }, 12_000_000, onSelect);
+    const button = canvas.parentElement!.querySelector<HTMLButtonElement>('.annotation-marker')!;
+    expect(button.style.left).toBe('50%');
+    act(() => button.click());
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(onViewportChange).not.toHaveBeenCalled();
+  });
   it('renders at 24px height', () => {
     const viewport: Viewport = { startUs: 20_000_000, usPerPx: 100_000, widthPx: 200 };
     const { canvas } = mountMinimap(viewport);

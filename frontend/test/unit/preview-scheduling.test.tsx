@@ -54,7 +54,7 @@ function fixture() {
   });
   const edit = (rev: string) => act(async () => state$.update(s => ({ ...s, summary: { ...s.summary, projectRevision: revision(rev) } })));
   const ready = (durationUs = 8_000_000) => act(async () => audioState.update(s => ({ ...s, status: 'ready', durationUs })));
-  return { render, seek, edit, ready, playheadUs, audioState, state$ };
+  return { render, seek, edit, ready, playheadUs, audioState, state$, session, audio };
 }
 
 beforeEach(() => {
@@ -69,6 +69,29 @@ afterEach(async () => {
   renderDevice.state$.set({ preference: 'default', checking: false });
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it.each(['browser', 'desktop'])('%s 在无音频工程按合成帧起点取帧，退出批注恢复默认时刻', async mode => {
+  if (mode === 'desktop') {
+    vi.stubGlobal('makoDesktopPreview', {});
+    renderDevice.setPreference('gpu');
+  }
+  const { session } = fixture();
+  for (const timeUs of [33366, 66733, undefined]) {
+    await act(async () => root.render(<PreviewPanel session={session} audio={null} pausedFrameUs={timeUs} />));
+    if (mode === 'desktop') expect(continuous).toHaveBeenLastCalledWith('1',
+      expect.objectContaining({ mode: 'paused', mediaTimeUs: timeUs ?? 0 }));
+    else expect(still).toHaveBeenLastCalledWith(timeUs ?? 0, '1');
+  }
+});
+
+it('播放时的音频主时钟始终优先于暂停帧', async () => {
+  const f = fixture();
+  await f.ready();
+  await act(async () => root.render(<PreviewPanel session={f.session} audio={f.audio} pausedFrameUs={33366} />));
+  f.playheadUs.mockReturnValue(123456);
+  await act(async () => f.audioState.update(s => ({ ...s, playing: true })));
+  expect(still).toHaveBeenLastCalledWith(123456, '1');
 });
 
 it('静态成片立即请求首帧、定位和新修订，替换面板期间不请求且恢复时只读最新位置', async () => {

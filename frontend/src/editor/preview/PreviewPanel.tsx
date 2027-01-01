@@ -38,6 +38,8 @@ export interface ShownFrame {
 /** 换掉成片帧显示的另一张图（编排页的布局参考，W4 设计 §13.8）：这期间不请求成片帧。 */
 export interface PreviewReplacement {
   title: string;
+  /** 历史画幅独立于当前工程。 */
+  size?: PreviewSize;
   imageUrl: string | undefined;
   /** 还没有图时画面中间的文字。 */
   placeholder: string;
@@ -55,6 +57,8 @@ export interface PreviewReplacement {
 interface PreviewProps {
   session: EditorSession;
   audio: AudioController | null;
+  /** 批注时暂停到合成帧起点，含没有音频控制器的工程。播放仍由音频驱动。 */
+  pausedFrameUs?: number | undefined;
   hintSlot?: HTMLSpanElement;
   warning?: string | undefined;
   measurementError?: string | undefined;
@@ -179,8 +183,8 @@ function StaticPreviewPanel(props: PanelProps) {
     const update = (periodic = false) => {
       clearTimeout(timer);
       timer = undefined;
-      if (audio?.state.status === 'error') return;
-      const timeUs = previewTimeUs(audio);
+      if (audio?.state.status === 'error' && props.pausedFrameUs === undefined) return;
+      const timeUs = !audio?.playing && props.pausedFrameUs !== undefined ? props.pausedFrameUs : previewTimeUs(audio);
       const revision = session.latestRevision;
       if (last?.timeUs !== timeUs || last.revision !== revision || (last.periodic && !periodic)) {
         last = { timeUs, revision, periodic };
@@ -207,13 +211,14 @@ function StaticPreviewPanel(props: PanelProps) {
       offTimeline?.();
       offProject();
     };
-  }, [controller, audio, session, replacing]);
+  }, [controller, audio, session, replacing, props.pausedFrameUs]);
 
   const view = useObservable(controller?.state$ ?? IDLE);
   const stale = view.frameRevision !== undefined && view.frameRevision !== state.summary.projectRevision;
   const shown = view.frameUrl && view.frameRevision !== undefined && view.frameTimeUs !== undefined ? { revision: view.frameRevision, timeUs: view.frameTimeUs } : undefined;
   const replacement = props.replacement;
-  const source = useFrameSource(shown, replacement, size, view.frameBackend ?? choice.target);
+  const [loaded, setLoaded] = useState<string>();
+  const source = useFrameSource(shown, replacement, replacement?.size ?? size, view.frameBackend ?? choice.target);
 
   if (replacement) return <ReplacementPanel {...props} replacement={replacement} image={source.image} size={size} />;
 
@@ -232,10 +237,11 @@ function StaticPreviewPanel(props: PanelProps) {
         {props.guides.menu}
       </div>
       <PreviewStage size={size}>
-        {view.frameUrl && <img ref={source.image} src={view.frameUrl} alt="成片预览" />}
+        {view.frameUrl && <img ref={source.image} src={view.frameUrl} alt="成片预览"
+          onLoad={e => setLoaded(e.currentTarget.currentSrc)} />}
         {available && !view.frameUrl && view.status !== 'error' && <span className="preview-overlay">正在准备预览……</span>}
         {shown && props.guides.overlay}
-        {props.overlay?.(shown)}
+        {props.overlay?.(props.pausedFrameUs === undefined || (loaded === view.frameUrl && view.status === 'ready') ? shown : undefined)}
       </PreviewStage>
       <PreviewNotice
         error={!available ? '后端没有开放预览（未配置渲染 Worker）。' : view.status === 'error' ? view.error : undefined}
@@ -312,8 +318,8 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
     let handoffFrame: number | undefined;
     const update=(clockCorrection=false)=>{
       // 解码和伸缩引擎启动期间音频尚未播放，先与固定输入准备并行请求暂停帧。
-      if(audio?.state.status==='error')return;
-      const mediaTimeUs=previewTimeUs(audio);
+      if(audio?.state.status==='error' && props.pausedFrameUs===undefined)return;
+      const mediaTimeUs=!audio?.playing && props.pausedFrameUs!==undefined ? props.pausedFrameUs : previewTimeUs(audio);
       const samplePerformanceMs=performance.now();
       const audibleRate=audio?.audibleRate??0;
       const mode=audibleRate>0?'playing':'paused';
@@ -340,7 +346,7 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
       if(handoffFrame!==undefined)cancelAnimationFrame(handoffFrame);
       offAudio?.();offTimeline?.();offProject();
     };
-  },[controller,props.audio,props.session,targetFps,visible]);
+  },[controller,props.audio,props.session,targetFps,visible,props.pausedFrameUs]);
   const view=useObservable(controller?.state$??GPU_IDLE);
   const readStreamTimeUs = useCallback(() => {
     const frame = controller?.state$.get();
@@ -356,7 +362,7 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
   const fallback=previewFallbackText(view.diagnostics?.items??[]);
   const replacement=props.replacement;
   // 布局参考和试调图按静帧尺寸生成，与桌面预览所选分辨率的取整方式不同。
-  const frameSize = replacement ? fitPreviewSize(state.settings?.canvasWidth, state.settings?.canvasHeight) : size;
+  const frameSize = replacement ? replacement.size ?? fitPreviewSize(state.settings?.canvasWidth, state.settings?.canvasHeight) : size;
   const source = useFrameSource(shown, replacement, frameSize, effectiveApi === 'cpu' ? 'cpu' : 'gpu');
   if (replacement) return <ReplacementPanel {...props} replacement={replacement} image={source.image} size={frameSize} />;
   return <div className="preview-panel">
@@ -373,7 +379,8 @@ function GpuPreviewPanel(props: PanelProps & { api: PreviewStreamApi }) {
       <canvas ref={source.canvas} id="mako-gpu-preview" key={canvasTransport} data-preview-transport={canvasTransport} data-preview-api={effectiveApi} width={size.width} height={size.height} className="preview-video" aria-label={`${badge} 成片预览`}/>
       {available&&!shown&&view.status!=='error'&&<span className="preview-overlay">{`正在准备 ${badge} 预览……`}</span>}
       {shown && props.guides.overlay}
-      {props.overlay?.(shown)}
+      {props.overlay?.(props.pausedFrameUs === undefined ||
+        (visible && view.status === 'ready' && view.frameTimelineResetId === playbackResetId(props.session, props.audio)) ? shown : undefined)}
     </PreviewStage>
     <PreviewNotice
       error={!available ? '当前后端没有开放桌面连续预览。' : view.status === 'error' ? view.error : undefined}
@@ -412,7 +419,7 @@ function ReplacementPanel({ replacement, image, size, ...props }: PanelProps & {
         <span className="pane-title-text">{replacement.title}</span>
         {props.guides.menu}
       </div>
-      <PreviewStage size={size}>
+      <PreviewStage size={replacement.size ?? size}>
         {replacement.imageUrl && <img ref={image} src={replacement.imageUrl} alt={replacement.title} />}
         {!replacement.imageUrl && !replacement.error && !props.measurementError && <span className="preview-overlay">{replacement.placeholder}</span>}
         {replacement.imageUrl && props.guides.overlay}

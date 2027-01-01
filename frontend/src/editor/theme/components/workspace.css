@@ -113,6 +113,16 @@
 .timeline-minimap {
   line-height: 0;
 }
+.annotation-marker {
+  border-radius: 0 0 var(--radius-button) var(--radius-button);
+  border: 1px solid var(--stage);
+  background: var(--warn);
+}
+.annotation-marker:is([data-selected], [data-hovered], [data-focus-visible]) {
+  background: var(--stage-ink);
+  outline: 1px solid var(--stage);
+  z-index: 1;
+}
 
 /* 固定播放头脱锁时的「回到播放头」悬浮角标 */
 .timeline-reattach-badge {

@@ -2,6 +2,7 @@
 // 支持拖中间滑块平移、拖左右手柄缩放、点击空白处瞬跳。
 
 import { memo, useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
 import type { AudioAnalysisEngine } from '../audio/audio-analysis-engine';
 import type { PeakSource } from '../model/peaks';
 import {
@@ -14,6 +15,22 @@ import { observeCanvasDevicePixels, syncCanvasResolution, useDevicePixelRatio } 
 import type { TimelinePalette } from '../theme/timeline';
 
 export const MINIMAP_HEIGHT = 24;
+
+export interface AnnotationMarker {
+  id: string;
+  label: string;
+  timeUs: number;
+  selected: boolean;
+  onSelect: () => void;
+}
+
+/** 放在波形旁边，点击标记只定位批注，不触发总览平移和缩放。 */
+export function AnnotationMarkers({ markers, durationUs }: { markers: readonly AnnotationMarker[]; durationUs: number }) {
+  if (!(durationUs > 0)) return null;
+  return markers.map(mark => <AriaButton key={mark.id} className="annotation-marker"
+    aria-label={mark.label} data-selected={mark.selected || undefined}
+    style={{ left: Math.min(100, 100 * mark.timeUs / durationUs) + '%' }} onPress={mark.onSelect} />);
+}
 const HANDLE_HIT_PX = 12;
 const MIN_WINDOW_PX = 36;
 
@@ -28,6 +45,7 @@ interface MinimapDrag {
 }
 
 export const TimelineMinimap = memo(function TimelineMinimap(props: {
+  annotationMarkers?: readonly AnnotationMarker[] | undefined;
   height?: number;
   passive?: boolean;
   durationUs: number;
@@ -386,6 +404,7 @@ export const TimelineMinimap = memo(function TimelineMinimap(props: {
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
       />
+      {props.annotationMarkers && <AnnotationMarkers markers={props.annotationMarkers} durationUs={durationUs} />}
     </div>
   );
 });

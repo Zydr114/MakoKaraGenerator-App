@@ -258,7 +258,8 @@ public sealed partial class ProjectSessionRegistry
         Receipts.ExecuteAsync(clientId, request.Metadata, $"project-sessions:{sessionId}:save", request with { Metadata = null },
             () => StartSaveCoreAsync(clientId, sessionId, request), cancellationToken);
 
-    private async Task<BackendOperationResult<JobResponse>> StartSaveCoreAsync(string clientId, string sessionId, SaveProjectRequest request)
+    private async Task<BackendOperationResult<JobResponse>> StartSaveCoreAsync(string clientId, string sessionId, SaveProjectRequest request,
+        DelegatedSaveTarget? delegated = null, Func<bool>? canWrite = null)
     {
         if (!TryGet(clientId, sessionId, out ProjectSession session)) return Reject<JobResponse>(BackendErrorCode.SessionNotFound, "工程会话不存在。");
         SaveTarget target; ProjectSaveSnapshot snapshot; ProjectWriteLeaseReservation reservation; long revision;
@@ -267,7 +268,11 @@ public sealed partial class ProjectSessionRegistry
         {
             if (CheckPersistenceMutation(session, request.ExpectedRevision) is { } error) return BackendOperationResult<JobResponse>.Rejected(error);
             if (session.SaveOutstanding) return Reject<JobResponse>(BackendErrorCode.ActiveJobs, "工程已有保存任务。");
+            if (delegated is not null && (canWrite?.Invoke() != true || !delegated.Matches(clientId, session)))
+                return Reject<JobResponse>(BackendErrorCode.ResourceUnauthorized, "保存授权已失效或工程已另存，请重新授权。");
             target = ResolveSaveTarget(clientId, session, request.TargetHandleId);
+            if (delegated is not null && !ProjectDirectoryHandles.PathComparer.Equals(target.Path, delegated.Path))
+                return Reject<JobResponse>(BackendErrorCode.ResourceUnauthorized, "保存目标已改变，请重新授权。");
             ProjectDirectoryHandles.EnsureNoLinks(target.Path);
             InitializeSessionPersistence(session);
             snapshot = session.Workspace.CaptureSave(_timeProvider.GetUtcNow());

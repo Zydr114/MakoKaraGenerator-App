@@ -13,6 +13,8 @@ internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto gra
     public string Id => grant.GrantId;
     public string Project => grant.ProjectSessionId;
     public bool AllowEdit => grant.AllowEdit;
+    public bool Local => grant.Local;
+    public bool AllowLibrary => grant.AllowLibrary;
     public DateTimeOffset Expires => grant.ExpiresAtUtc;
     public string BindingId { get; } = Guid.NewGuid().ToString("N");
     public bool Attached { get; set; }
@@ -38,15 +40,18 @@ internal sealed class McpGrants(ProjectSessionRegistry projects, ClientRegistry 
         string owner, McpCreateGrantRequest input, string endpoint)
     {
         var receipt = await projects.Receipts.ExecuteAsync(owner, input.Metadata, "POST /api/v1/mcp/grants",
-            new { input.ProjectSessionId, input.AllowEdit, endpoint }, () => IssueAsync(owner, input)).ConfigureAwait(false);
+            new { input.ProjectSessionId, input.AllowEdit, input.AllowLibrary, input.Local, endpoint },
+            () => IssueAsync(owner, input, endpoint)).ConfigureAwait(false);
         if (receipt.Error is { } error) return BackendOperationResult<McpCreateGrantResponse>.Rejected(error);
         McpGrantDto descriptor = receipt.Response!;
-        return BackendOperationResult<McpCreateGrantResponse>.Success(new(descriptor, Token(descriptor.GrantId), endpoint));
+        return BackendOperationResult<McpCreateGrantResponse>.Success(new(descriptor, descriptor.Local ? "" : Token(descriptor.GrantId), endpoint));
     }
 
-    private async Task<BackendOperationResult<McpGrantDto>> IssueAsync(string owner, McpCreateGrantRequest input)
+    private async Task<BackendOperationResult<McpGrantDto>> IssueAsync(string owner, McpCreateGrantRequest input, string endpoint)
     {
         string id = input.ProjectSessionId;
+        if (input.AllowLibrary && !input.AllowEdit)
+            return BackendOperationResult<McpGrantDto>.Rejected(new(BackendErrorCode.InvalidRequest, "效果包和模板库权限需要先开启编辑。"));
         var summary = await projects.ReadSummaryAsync(owner, id).ConfigureAwait(false);
         if (summary is null) return BackendOperationResult<McpGrantDto>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
         if (input.AllowEdit && summary.IsReadOnly)
@@ -56,11 +61,15 @@ internal sealed class McpGrants(ProjectSessionRegistry projects, ClientRegistry 
             Prune();
             if (clients.ActiveDelegationEpoch(owner) is not long epoch || !projects.TryGet(owner, id, out _))
                 return BackendOperationResult<McpGrantDto>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
+            if (input.Local && _grants.Values.Any(g => g.Local))
+                return BackendOperationResult<McpGrantDto>.Rejected(new(BackendErrorCode.SessionConflict, "此实例已有本机 MCP 工程，请先断开原连接。"));
             if (input.AllowEdit && _grants.Values.Any(g => g.Project == id && g.AllowEdit))
                 return BackendOperationResult<McpGrantDto>.Rejected(new(BackendErrorCode.SessionConflict, "此工程已有可编辑的 Agent 授权。"));
             if (_grants.Values.Count(g => g.Owner == owner) >= 8)
                 return BackendOperationResult<McpGrantDto>.Rejected(new(BackendErrorCode.ResourceQuotaExceeded, "请先撤销不再使用的 Agent 授权。"));
-            McpGrantDto descriptor = new(Guid.NewGuid().ToString("N"), id, input.AllowEdit, false, clock.GetUtcNow().AddHours(4), 0);
+            McpGrantDto descriptor = new(Guid.NewGuid().ToString("N"), id, input.AllowEdit, false,
+                input.Local ? DateTimeOffset.MaxValue : clock.GetUtcNow().AddHours(4), 0,
+                Local: input.Local, AllowLibrary: input.AllowLibrary, Endpoint: input.Local ? endpoint : null);
             _grants.Add(descriptor.GrantId, new(owner, epoch, descriptor));
             return BackendOperationResult<McpGrantDto>.Success(descriptor);
         }
@@ -108,16 +117,22 @@ internal sealed class McpGrants(ProjectSessionRegistry projects, ClientRegistry 
             return grant.AllowEdit && !grant.Paused && Bound(grant, bindingId) ? grant.WriteEpoch : null;
     }
 
-    public IDisposable? Authenticate(string? token, out McpGrant? identity)
+    public IDisposable? Authenticate(string? token, bool local, out McpGrant? identity)
     {
         identity = null;
-        if (token is not { Length: 97 } || token[32] != '.') return null;
-        string id = token[..32];
         lock (_gate)
         {
-            if (!_grants.TryGetValue(id, out var grant)
-                || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(token), Encoding.UTF8.GetBytes(Token(id)))
-                || !Live(grant)) return null;
+            McpGrant? grant;
+            if (local)
+            {
+                grant = _grants.Values.FirstOrDefault(x => x.Local);
+                if (grant is null) return null;
+            }
+            else if (token is not { Length: 97 } || token[32] != '.'
+                || !_grants.TryGetValue(token[..32], out grant) || grant.Local
+                || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(token), Encoding.UTF8.GetBytes(Token(grant.Id))))
+                return null;
+            if (!Live(grant)) return null;
             IDisposable? pin = clients.TryPinDelegatedOperation(grant.Owner, grant.Epoch);
             if (pin is not null) identity = grant;
             return pin;

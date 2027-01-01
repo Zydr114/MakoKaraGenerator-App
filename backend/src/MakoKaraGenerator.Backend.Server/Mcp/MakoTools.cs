@@ -48,7 +48,7 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
         if (p is null) return Unbound();
         return Output(new
         {
-            bindingId, grant.AllowEdit, expiresAtUtc = grant.Expires, grant.CheckpointCount, grant.Round,
+            bindingId, grant.AllowEdit, grant.AllowLibrary, grant.Local, expiresAtUtc = grant.Expires, grant.CheckpointCount, grant.Round,
             grant.Paused, grant.LastEditRevision,
             project = new
             {

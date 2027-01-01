@@ -12,9 +12,9 @@ public sealed partial class McpTransportTests : PreviewTransportTestBase
     private const string GrantsPath = "/api/v1/mcp/grants";
     private const string StatusPath = "/api/v1/mcp/status";
 
-    private static async Task<McpCreateGrantResponse> Issue(Fixture f, bool edit = false)
+    private static async Task<McpCreateGrantResponse> Issue(Fixture f, bool edit = false, bool allowLibrary = false, bool local = false)
     {
-        McpCreateGrantRequest request = new(f.Project.ProjectSessionId, edit, f.Metadata());
+        McpCreateGrantRequest request = new(f.Project.ProjectSessionId, edit, f.Metadata(), local, allowLibrary);
         using var response = await f.Http.PostAsJsonAsync(GrantsPath, request);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var result = (await response.Content.ReadFromJsonAsync<McpCreateGrantResponse>())!;
@@ -30,7 +30,7 @@ public sealed partial class McpTransportTests : PreviewTransportTestBase
         {
             Endpoint = new(grant.Endpoint),
             TransportMode = HttpTransportMode.StreamableHttp,
-            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + grant.Token }
+            AdditionalHeaders = grant.Grant.Local ? null : new Dictionary<string, string> { ["Authorization"] = "Bearer " + grant.Token }
         });
         return await McpClient.CreateAsync(transport);
     }
@@ -105,6 +105,43 @@ public sealed partial class McpTransportTests : PreviewTransportTestBase
         Assert.Empty((await revoked.Content.ReadFromJsonAsync<McpStatusResponse>())!.Grants);
         using var blocked = await http.PostAsJsonAsync("/mcp", new { });
         Assert.Equal(HttpStatusCode.Unauthorized, blocked.StatusCode);
+    }
+
+    [Fact]
+    public async Task LocalAccessIsExplicitReattachableAndIsolatedFromWebRequestsAndStaleTokens()
+    {
+        await using var f = await Fixture.Create(leaseSeconds: 25000);
+        using HttpClient http = new() { BaseAddress = f.Http.BaseAddress };
+        using var disabled = await http.PostAsJsonAsync("/mcp", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, disabled.StatusCode);
+        var local = await Issue(f, true, true, true);
+        Assert.Empty(local.Token);
+        Assert.Equal(local.Endpoint, Assert.Single((await f.Http.GetFromJsonAsync<McpStatusResponse>(StatusPath))!.Grants).Endpoint);
+        using var duplicate = await f.Http.PostAsJsonAsync(GrantsPath, new McpCreateGrantRequest(f.Project.ProjectSessionId, false, f.Metadata(), Local: true));
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        http.DefaultRequestHeaders.Add("Origin", f.Http.BaseAddress!.GetLeftPart(UriPartial.Authority));
+        using var browser = await http.PostAsJsonAsync("/mcp", new { });
+        Assert.Equal(HttpStatusCode.Forbidden, browser.StatusCode);
+        http.DefaultRequestHeaders.Remove("Origin");
+        http.DefaultRequestHeaders.Authorization = new("Bearer", "invalid");
+        using var stale = await http.PostAsJsonAsync("/mcp", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+        http.DefaultRequestHeaders.Authorization = null;
+        string? binding;
+        await using (var first = await Connect(local))
+        {
+            var info = Data(await first.CallToolAsync("mako_attach"));
+            binding = info.GetProperty("bindingId").GetString();
+            Assert.True(info.GetProperty("allowLibrary").GetBoolean());
+        }
+        f.Clock.Advance(15000);
+        f.Resume();
+        await using var again = await Connect(local);
+        Assert.Equal(binding, Data(await again.CallToolAsync("mako_attach")).GetProperty("bindingId").GetString());
+        using var revoke = await f.Http.DeleteAsync(GrantsPath + "/" + local.Grant.GrantId);
+        revoke.EnsureSuccessStatusCode();
+        using var closed = await http.PostAsJsonAsync("/mcp", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, closed.StatusCode);
     }
 
     [Fact]

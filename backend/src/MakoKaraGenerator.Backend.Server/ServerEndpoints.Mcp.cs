@@ -42,7 +42,14 @@ internal static partial class ServerEndpoints
             return;
         }
         var grants = context.RequestServices.GetRequiredService<McpGrants>();
-        using IDisposable? pin = grants.Authenticate(LoopbackSecurity.Bearer(request), out var grant);
+        // Never fall back to another project's local grant when a credential was supplied.
+        bool local = !request.Headers.ContainsKey("Authorization");
+        if (local && (request.Headers.ContainsKey("Origin") || request.Headers.ContainsKey("Sec-Fetch-Site")))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        using IDisposable? pin = grants.Authenticate(LoopbackSecurity.Bearer(request), local, out var grant);
         if (pin is null)
         {
             context.Response.Headers.WWWAuthenticate = "Bearer";

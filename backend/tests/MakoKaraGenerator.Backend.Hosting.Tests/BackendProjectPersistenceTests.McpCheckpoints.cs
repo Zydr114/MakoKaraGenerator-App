@@ -85,11 +85,55 @@ public sealed partial class BackendProjectPersistenceTests
 
         using CancellationTokenSource stop = new();
         f.Registry.McpCheckpointPreparedForTests = _ => stop.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Registry.CreateMcpCheckpointAsync("client", f.SessionId, "1", stop.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Registry.CreateMcpCheckpointAsync("client", f.SessionId, "1", cancellationToken: stop.Token));
         Assert.Empty(Directory.GetDirectories(root));
         f.Registry.McpCheckpointPreparedForTests = null;
         Assert.Null((await f.Registry.CreateMcpCheckpointAsync("client", f.SessionId, "1")).Error);
         Assert.Single(f.Registry.ReadRecoveryCandidates("client"));
+    }
+
+    [Fact]
+    public async Task 复制期间撤权或关闭均拒绝发布并释放读取租约()
+    {
+        using Fixture f = await Fixture.CreateAsync();
+        bool granted = true;
+        f.Registry.McpCheckpointPreparedForTests = _ =>
+        {
+            granted = false;
+            return Task.CompletedTask;
+        };
+        var denied = await f.Registry.CreateMcpCheckpointAsync("client", f.SessionId, "0", canPublish: () => granted);
+        Assert.Equal(BackendErrorCode.UnauthorizedClient, denied.Error!.Code);
+        Assert.Empty(f.Registry.ReadRecoveryCandidates("client"));
+
+        JobResponse? close = null;
+        f.Registry.McpCheckpointPreparedForTests = async token =>
+        {
+            close = (await f.Registry.StartCloseAsync("client", f.SessionId, new("0", "discard", Metadata: f.Meta()), token)
+                .WaitAsync(TimeSpan.FromSeconds(5), token)).Response!;
+        };
+        var rejected = await f.Registry.CreateMcpCheckpointAsync("client", f.SessionId, "0");
+        Assert.Equal(BackendErrorCode.SessionClosing, rejected.Error!.Code);
+        Assert.Equal("succeeded", (await f.WaitAsync(close!)).State);
+        Assert.Empty(f.Registry.ReadRecoveryCandidates("client"));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(f.State, "collaboration", "checkpoints")));
+    }
+
+    [Fact]
+    public async Task 恢复点配额不足时拒绝新建且保留上一轮副本()
+    {
+        const int budget = 128 * 1024;
+        using Fixture f = await Fixture.CreateAsync(checkpointBudget: budget);
+        Assert.Null((await f.Registry.CreateMcpCheckpointAsync("client", f.SessionId, "0")).Error);
+        var existing = Assert.Single(f.Registry.ReadRecoveryCandidates("client"));
+        string root = Path.Combine(f.State, "collaboration", "checkpoints");
+        long used = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Sum(file => new FileInfo(file).Length);
+        // 空余字节刚好容纳音频，完整工程写入后仍须执行实际容量检查并清理暂存。
+        await File.WriteAllBytesAsync(Path.Combine(root, "reserved"), new byte[budget - used - Fixture.AudioBytes.Length]);
+        var result = await f.Registry.CreateMcpCheckpointAsync("client", f.SessionId, "0");
+        Assert.Equal(BackendErrorCode.ResourceQuotaExceeded, result.Error!.Code);
+        Assert.Single(Directory.GetDirectories(root));
+        Assert.Equal(existing, Assert.Single(f.Registry.ReadRecoveryCandidates("client")));
     }
 
     [Fact]

@@ -11,6 +11,8 @@ public sealed record ProjectPersistenceOptions
     public long MaxJobLedgerBytes { get; init; } = 8 * 1024 * 1024;
     public int MaxPinnedClosures { get; init; } = 64;
     public long MaxPinnedClosureBytes { get; init; } = 8L * 1024 * 1024 * 1024;
+    /// <summary>独立恢复点在当前 profile 中的总预算；已发布副本永不自动淘汰。</summary>
+    public long MaxMcpCheckpointStorageBytes { get; init; } = 8L * 1024 * 1024 * 1024;
     public TimeSpan JobRetention { get; init; } = TimeSpan.FromHours(1);
     public TimeSpan AutoSaveInterval { get; init; } = TimeSpan.FromSeconds(30);
     internal void Validate()
@@ -22,6 +24,7 @@ public sealed record ProjectPersistenceOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxJobLedgerBytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxPinnedClosures);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxPinnedClosureBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxMcpCheckpointStorageBytes);
         if (JobRetention <= TimeSpan.Zero || AutoSaveInterval <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(JobRetention));
         foreach ((string id, string path) in AllowedProjectRoots)
         { ArgumentException.ThrowIfNullOrWhiteSpace(id); ArgumentException.ThrowIfNullOrWhiteSpace(path); }

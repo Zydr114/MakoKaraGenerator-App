@@ -1,6 +1,7 @@
 using System.Globalization;
 using MakoKaraGenerator.Application;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.Rendering;
 
@@ -16,7 +17,8 @@ public sealed partial class ProjectSessionRegistry
 
     /// <summary>固定本轮开始前的工程闭包。返回可反复打开为独立工程的恢复候选标识。</summary>
     public async Task<BackendOperationResult<string>> CreateMcpCheckpointAsync(
-        string clientId, string sessionId, string expectedRevision, CancellationToken cancellationToken = default)
+        string clientId, string sessionId, string expectedRevision,
+        Func<bool>? canPublish = null, CancellationToken cancellationToken = default)
     {
         if (_persistence is null) return Reject<string>(BackendErrorCode.InvalidRequest, "宿主未配置工程持久化。");
         if (!TryGet(clientId, sessionId, out ProjectSession session))
@@ -55,18 +57,21 @@ public sealed partial class ProjectSessionRegistry
                 if (CheckSession() is { } error) return BackendOperationResult<string>.Rejected(error);
                 if (session.Workspace.Generation != snapshot.Generation || !ReferenceEquals(snapshot.Project, session.Workspace.Project))
                     return Reject<string>(BackendErrorCode.RevisionConflict, "工程内容已改变，请重新开始本轮。");
+                cancellationToken.ThrowIfCancellationRequested();
+                if (canPublish is not null && !canPublish())
+                    return Reject<string>(BackendErrorCode.UnauthorizedClient, "协作授权已失效，未发布本轮恢复点。");
+
+                // 仅同卷原子重命名与修订复核串行，复制、校验和失败清理均在 Writer 外。
+                Directory.Move(pending, Path.Combine(CheckpointRoot, name));
+                staging = null;
+                return BackendOperationResult<string>.Success(McpRecoveryPrefix + name);
             }
             finally { session.Writer.Release(); }
-
-            // 只公开完整目录。后续命令仍须在自身 Writer 中检查起点修订。
-            cancellationToken.ThrowIfCancellationRequested();
-            Directory.Move(pending, Path.Combine(CheckpointRoot, name));
-            staging = null;
-            return BackendOperationResult<string>.Success(McpRecoveryPrefix + name);
         }
         catch (OperationCanceledException) { throw; }
         catch (ResourceStoreException error) { return PersistenceFailure<string>(error); }
         catch (FileNotFoundException) { return Reject<string>(BackendErrorCode.ProjectLoadFailed, "恢复点引用的工程资源已丢失。"); }
+        catch (EffectPackageException) { return Reject<string>(BackendErrorCode.ProjectLoadFailed, "恢复点引用的效果包无法持久化。"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         { return Reject<string>(BackendErrorCode.ProjectLoadFailed, "恢复点无法写入或校验，请检查磁盘空间、权限及工程资源。"); }
         finally
@@ -88,15 +93,19 @@ public sealed partial class ProjectSessionRegistry
 
     private void PrepareMcpCheckpoint(ProjectSaveSnapshot snapshot, string staging, CancellationToken cancellationToken)
     {
-        ProjectDirectoryHandles.EnsurePathHasNoLinks(staging);
+        ProjectDirectoryHandles.EnsureNoLinks(CheckpointRoot);
+        long used = Directory.Exists(CheckpointRoot) ? DirectoryBytes(CheckpointRoot) : 0;
         long budget = _persistence!.MaxPinnedClosureBytes;
-        // PinInputAsync 在重开时还会预留 64 KiB。先检查最大资源，再核实实际写入总量。
-        long available = budget - 64 * 1024;
-        foreach (string path in new[] { snapshot.Project.AudioPath, snapshot.Project.Background.Path }.OfType<string>())
+        // PinInputAsync 在重开时还会预留 64 KiB。先预估媒体下限，再核实包含分析与包的实际总量。
+        long available = Math.Min(budget - 64 * 1024, _persistence.MaxMcpCheckpointStorageBytes - used);
+        if (available <= 0) throw QuotaExceeded();
+        long estimate = Math.Min(available, new DriveInfo(_persistence.StateRoot).AvailableFreeSpace);
+        foreach (string path in new[] { snapshot.Project.AudioPath, snapshot.Project.Background.Path }.OfType<string>().Distinct(StringComparer.Ordinal))
         {
             ProjectDirectoryHandles.EnsurePathHasNoLinks(path);
-            available -= new FileInfo(path).Length;
-            if (available < 0) throw QuotaExceeded();
+            long bytes = new FileInfo(path).Length;
+            if (bytes > estimate) throw QuotaExceeded();
+            estimate -= bytes;
         }
         cancellationToken.ThrowIfCancellationRequested();
         ProjectStore.Save(snapshot.Project, staging, limits: new()
@@ -105,10 +114,10 @@ public sealed partial class ProjectSessionRegistry
             MaximumAnalysisBytes = (int)Math.Min(budget, 256 * 1024 * 1024L),
         });
         cancellationToken.ThrowIfCancellationRequested();
-        if (DirectoryBytes(staging) > budget - 64 * 1024) throw QuotaExceeded();
+        if (DirectoryBytes(staging) > available) throw QuotaExceeded();
         if (ProjectStore.Load(staging).Project is null) throw new IOException("恢复点未能重新打开。");
 
-        static ResourceStoreException QuotaExceeded() => new(BackendErrorCode.ResourceQuotaExceeded, "恢复点超过可打开的工程闭包容量。");
+        static ResourceStoreException QuotaExceeded() => new(BackendErrorCode.ResourceQuotaExceeded, "恢复点超出可用空间或存储配额，请检查磁盘空间与已有恢复点。");
     }
 
     private IEnumerable<RecoveryEntry> McpRecoveryEntries()

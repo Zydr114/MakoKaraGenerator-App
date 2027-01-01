@@ -211,9 +211,9 @@ public sealed partial class BackendProjectPersistenceTests
         internal ControlledStorage? Storage { get; private set; }
         internal TaskCompletionSource StorageEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private string _host = "host-one";
-        internal static async Task<Fixture> CreateAsync(bool blockSave = false)
+        internal static async Task<Fixture> CreateAsync(bool blockSave = false, long? checkpointBudget = null)
         {
-            Fixture fixture = new(); Directory.CreateDirectory(fixture.Root); fixture.CreateRegistry(blockSave);
+            Fixture fixture = new(); Directory.CreateDirectory(fixture.Root); fixture.CreateRegistry(blockSave, checkpointBudget);
             ResourceStore store = fixture._store!;
             StoredAsset audio = await store.UploadAsync("client", "song.wav", "audio/wav", new MemoryStream(AudioBytes));
             StoredAsset lyrics = await store.UploadAsync("client", "song.lrc", "text/plain", new MemoryStream(Encoding.UTF8.GetBytes("[00:00.00]hello\n")));
@@ -221,11 +221,13 @@ public sealed partial class BackendProjectPersistenceTests
             Assert.True(created.Accepted); fixture.Session = created.Session!; return fixture;
         }
         private ResourceStore? _store;
-        private void CreateRegistry(bool blockSave)
+        private void CreateRegistry(bool blockSave, long? checkpointBudget = null)
         {
             _store = new(new() { ResourceRoot = UploadRoot });
             Registry = new(_host, _store, new((_, _) => Task.FromResult<LoadedWaveform?>(Sample())));
-            Registry.ConfigurePersistence(new() { StateRoot = State, AllowedProjectRoots = new Dictionary<string, string> { ["projects"] = Root } },
+            ProjectPersistenceOptions options = new() { StateRoot = State, AllowedProjectRoots = new Dictionary<string, string> { ["projects"] = Root } };
+            if (checkpointBudget.HasValue) options = options with { MaxMcpCheckpointStorageBytes = checkpointBudget.Value };
+            Registry.ConfigurePersistence(options,
                 blockSave ? root => Storage = new(root, () => StorageEntered.TrySetResult()) : null, (_, _) => Task.FromResult<LoadedWaveform?>(Sample()));
         }
         internal void Restart() { _host = "host-two"; CreateRegistry(false); }

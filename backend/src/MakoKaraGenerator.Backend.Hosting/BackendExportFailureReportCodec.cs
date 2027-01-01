@@ -27,6 +27,15 @@ internal static class BackendExportFailureReportCodec
 
     internal static byte[] Encode(ExportFailureReportDto report, int maxBytes, int maxOccurrences)
     { Validate(report, maxOccurrences); return WorkerExportContract.EncodeJson(report, maxBytes); }
+    internal static bool MatchesInput(BackendExportInputDto actual, BackendExportInputDto? expected)
+    {
+        if (actual.AudioMatrix is not { } matrix || expected?.AudioMatrix is not { } registered)
+            return actual == expected;
+        // Tracks is an array. Compare its ordered values before using record equality for every other field.
+        return matrix.Tracks is not null && registered.Tracks is not null && matrix.Tracks.SequenceEqual(registered.Tracks)
+            && actual with { AudioMatrix = matrix with { Tracks = registered.Tracks } } == expected;
+    }
+
     internal static ExportFailureReportDto Decode(byte[] bytes, int maxBytes, int maxOccurrences)
     {
         ExportFailureReportDto report = WorkerExportContract.DecodeJson<ExportFailureReportDto>(bytes, maxBytes);

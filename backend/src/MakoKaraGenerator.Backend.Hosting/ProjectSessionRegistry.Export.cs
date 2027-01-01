@@ -552,7 +552,8 @@ public sealed partial class ProjectSessionRegistry
                 _ = ReportExpectation(job);
                 byte[] failedBytes = _exportArtifacts.ReadFailureReport(jobId, failure);
                 ExportFailureReportDto failed = BackendExportFailureReportCodec.Decode(failedBytes, _exportOptions!.MaxReportBytes, _exportOptions.MaxOccurrences);
-                if (failed.Source != job.Input || failed.Input != job.ExportInput || failed.FailureCode != job.FailureCode)
+                if (failed.Source != job.Input || !BackendExportFailureReportCodec.MatchesInput(failed.Input, job.ExportInput)
+                    || failed.FailureCode != job.FailureCode)
                     throw new IOException("失败报告来源与唯一账本不一致。");
                 // Only project a verified report. MCP status, pagination and chunks all describe these exact bytes.
                 if (redactAudioHandle && failed.Input.Audio is { } audio)

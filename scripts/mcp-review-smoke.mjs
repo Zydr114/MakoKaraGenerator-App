@@ -1,6 +1,6 @@
 // node scripts/mcp-review-smoke.mjs — 仅使用本次启动的独立 Electron、工程和后端。
 // 不接管已有实例，不读取系统剪贴板，不在日志中输出页面内容、启动配置、MCP 地址或令牌。
-// 可选 MAKO_REVIEW_SCREENSHOT=1 仅将批注页保存至本次会话目录的 review.png。
+// 可选 MAKO_REVIEW_SCREENSHOT=1 仅将两轮隔离工程的批注页和对比页截图保存至本次会话目录。
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -58,8 +58,18 @@ function agent(endpoint) {
 const settings = { scope: '.app-settings', timeout: 10_000 };
 const toggle = '.picture [data-testid="annotation-toggle"]';
 const overlay = '.picture .preview-frame .annotation-overlay[data-ready=true]';
+const controls = { scope: '.annotation-frame-tools', timeout: 15_000 };
+const frameReady = (page, n) => page.waitFor(`!!document.querySelector('${overlay}') &&
+  document.querySelector('.annotation-frame-tools > span')?.textContent.endsWith('帧 ${n}')`, step, 30_000);
 const waitForEditing = page => page.waitFor(`document.querySelector('${toggle}')?.matches(':disabled,[data-disabled]') &&
   document.querySelector('.annotation-bar')?.textContent.includes('Agent 制作中')`, step, 15_000);
+
+async function screenshot(page, file) {
+  if (process.env.MAKO_REVIEW_SCREENSHOT !== '1') return;
+  assert(await page.eval(`!!document.querySelector('${overlay}') &&
+    !document.querySelector('.app-settings, .mcp-prompt, [role=dialog]')`));
+  await writeFile(join(out, file), await page.screenshot(), { flag: 'wx', mode: 0o600 });
+}
 
 async function openSettings(page) {
   await ui.click(page, 'button', '应用设置', { scope: '.app-bar' });
@@ -111,11 +121,9 @@ async function review(page, remote, bindingId, published) {
   step = '在画面工作区定位送审快照第二帧';
   await page.waitFor("document.querySelector('.annotation-bar')?.textContent.includes('待反馈')", step, 15_000);
   await ui.click(page, toggle, '批注');
-  const frameReady = n => page.waitFor(`!!document.querySelector('${overlay}') &&
-    document.querySelector('.annotation-frame-tools')?.textContent.includes('帧 ${n}')`, step, 30_000);
-  await frameReady(0);
-  await ui.click(page, 'button', '下一帧', { scope: '.annotation-frame-tools' });
-  await frameReady(1);
+  await frameReady(page, 0);
+  await ui.click(page, 'button', '下一帧', controls);
+  await frameReady(page, 1);
   step = '在预览上框选并保存批注';
   const box = await page.eval(`document.querySelector('${overlay}').getBoundingClientRect().toJSON()`);
   const pointer = (type, x, y) => page.send('Input.dispatchMouseEvent', {
@@ -125,21 +133,36 @@ async function review(page, remote, bindingId, published) {
   await pointer('mousePressed', 0.2, 0.4);
   await pointer('mouseMoved', 0.7, 0.65);
   await pointer('mouseReleased', 0.7, 0.65);
-  const text = '这一处请向上移动';
-  await ui.fill(page, '批注内容', text, { scope: '.review-note', timeout: 10_000 });
-  await ui.wait(page, 'button', '提交意见', { scope: '.review-feedback', timeout: 15_000 });
-  assert.equal((await read()).notes.length, 0);
-  step = '从时间轴标记回到批注帧';
-  await ui.click(page, 'button', '上一帧', { scope: '.annotation-frame-tools' });
-  await frameReady(0);
-  await ui.click(page, '.timeline-minimap .annotation-marker', '定位批注 1', { timeout: 10_000 });
-  await frameReady(1);
-  if (process.env.MAKO_REVIEW_SCREENSHOT === '1') {
-    step = '截取隔离工程的批注页';
-    assert(await page.eval(`!!document.querySelector('${overlay} .review-box') &&
-      !document.querySelector('.app-settings, .mcp-prompt, [role=dialog]')`));
-    await writeFile(join(out, 'review.png'), await page.screenshot(), { flag: 'wx', mode: 0o600 });
+  const text = '这一段请向上移动';
+  const selected = { scope: '.review-note[data-selected]', timeout: 10_000 };
+  await ui.fill(page, '批注内容', text, selected);
+  step = '在第 3 帧设置终点，核对区间色带包含首尾三帧';
+  for (const n of [2, 3]) {
+    await ui.click(page, 'button', '下一帧', controls);
+    await frameReady(page, n);
   }
+  assert(!await page.eval(`!!document.querySelector('${overlay} .review-box')`));
+  await ui.click(page, 'button', '设为终点', selected);
+  await ui.wait(page, 'button', '提交意见', { scope: '.review-feedback', timeout: 15_000 });
+  assert(await page.eval(`(() => {
+    const range = document.querySelector('.timeline-minimap .annotation-range');
+    return range && Math.abs(parseFloat(range.style.left) - 100 / 30) < 0.01 &&
+      Math.abs(parseFloat(range.style.width) - 10) < 0.01 && !!document.querySelector('${overlay} .review-box');
+  })()`));
+  assert.equal((await read()).notes.length, 0);
+  step = '跳转区间起止，检查中间帧与范围外画面';
+  await ui.click(page, 'button', '下一帧', controls);
+  await frameReady(page, 4);
+  assert(!await page.eval(`!!document.querySelector('${overlay} .review-box')`));
+  await ui.click(page, 'button', '定位终点', selected);
+  await frameReady(page, 3);
+  await ui.click(page, 'button', '上一帧', controls);
+  await frameReady(page, 2);
+  assert(await page.eval(`!!document.querySelector('${overlay} .review-box')`));
+  await ui.click(page, '.timeline-minimap .annotation-marker', '定位批注 1', { timeout: 10_000 });
+  await frameReady(page, 1);
+  assert(await page.eval(`!!document.querySelector('${overlay} .review-box')`));
+  await screenshot(page, 'review.png');
   step = '提交并核对 Agent 读取的批注';
   await ui.click(page, 'button', '提交意见', { scope: '.review-feedback' });
   await ui.clickInDialog(page, '提交意见');
@@ -149,23 +172,56 @@ async function review(page, remote, bindingId, published) {
   assert(result.state === 'submitted' && result.submittedReviewRevision && result.notes.length === 1);
   assert.equal(result.preview.artifactId, preview.artifactId);
   assert(note.frameIndex === 1 && note.timeUs === '33333' && note.scope === 'region' && note.text === text);
+  assert(note.endFrameIndex === 3 && note.endTimeUs === '100000');
   for (const [key, expected] of Object.entries({ x: 0.2, y: 0.4, width: 0.5, height: 0.25 }))
     assert(Math.abs(note.region[key] - expected) < 0.01);
-  const frame = await remote.call('mako_review_frame', { bindingId, roundId, artifactId: preview.artifactId, frameIndex: 1 });
-  assert(frame.sourceSha256 === preview.sourceSha256 && frame.timeUs === note.timeUs);
+  for (const [frameIndex, timeUs] of [[note.frameIndex, note.timeUs], [note.endFrameIndex, note.endTimeUs]]) {
+    const frame = await remote.call('mako_review_frame', { bindingId, roundId, artifactId: preview.artifactId, frameIndex });
+    assert(frame.sourceSha256 === preview.sourceSha256 && frame.timeUs === timeUs);
+  }
   return result;
 }
 
 async function takeOver(page, remote, bindingId, feedback) {
-  step = '第二轮制作时暂停接管并主动批注';
-  await remote.call('mako_round_begin', { bindingId, operationId: 'second', expectedRevision: feedback.projectRevision,
+  step = '第二轮根据意见上移歌词并更改帧率';
+  const base = { bindingId, expectedRevision: feedback.projectRevision };
+  const { primaryBranchId: branchId } = await remote.call('mako_project_read', { ...base, view: 'branches' });
+  const { lines } = await remote.call('mako_project_read', { ...base, branchId, view: 'lyrics' });
+  assert(branchId && lines.length === 1 && lines[0].id);
+  const { roundId } = await remote.call('mako_round_begin', { ...base, operationId: 'second',
     parentRoundId: feedback.roundId, submittedReviewRevision: feedback.submittedReviewRevision });
   await waitForEditing(page);
+  const changed = await remote.call('mako_edit', { ...base, roundId, operationId: 'adjust', edits: [
+    { type: 'orchestration.setLineLocalTransform', branchId, lineId: lines[0].id,
+      transform: { offsetXRatio: 0, offsetYRatio: -0.1, rotationDegrees: 0, scale: 1 } },
+    { type: 'composition.setFrameRate', numerator: 15, denominator: 1 },
+  ] });
+  assert.notEqual(changed.projectRevision, base.expectedRevision);
+  step = '第二轮制作时暂停接管并主动批注';
   await ui.click(page, 'button', '暂停接管', { scope: '.annotation-bar' });
   await ui.click(page, toggle, '批注', { timeout: 15_000 });
   await ui.wait(page, 'button', '完成协作', { scope: '.review-feedback', timeout: 15_000 });
   const status = await remote.call('mako_status', { bindingId });
   assert(status.paused && !status.round && status.review.state === 'pending' && status.review.preview?.artifactId);
+  assert(status.review.preview.fpsNumerator === 15 && status.review.preview.sourceSha256 !== feedback.preview.sourceSha256);
+  step = '对比上一轮，核对两侧相同时刻与各自帧号';
+  await frameReady(page, 0);
+  await ui.click(page, 'button', '下一帧', controls);
+  await frameReady(page, 1);
+  await ui.click(page, 'button', '对比上一轮', controls);
+  await page.waitFor(`(() => {
+    const panes = [...document.querySelectorAll('.review-comparison figure')];
+    return panes.length === 2 && panes.every((pane, i) => {
+      const img = pane.querySelector('img');
+      return img?.complete && img.naturalWidth === 320 && img.naturalHeight === 180 &&
+        img.alt === (i ? '本轮' : '上一轮') && pane.querySelector('figcaption')?.textContent.endsWith(i ? '帧 1' : '帧 2') &&
+        !!pane.querySelector('.annotation-overlay[data-ready=true]') === !!i;
+    });
+  })()`, step, 60_000);
+  await screenshot(page, 'comparison.png');
+  await ui.click(page, 'button', '对比上一轮', controls);
+  await page.waitFor("!document.querySelector('.review-comparison')", step, 10_000);
+  await frameReady(page, 1);
   step = '用户确认完成协作';
   await ui.click(page, 'button', '完成协作', { scope: '.review-feedback' });
   await ui.clickInDialog(page, '完成协作');
@@ -274,4 +330,4 @@ try {
     if (!process.exitCode) assert.equal(launcher.exitCode, 0, '启动器未正常退出');
   }
 }
-if (!process.exitCode) console.log('桌面协作通过，覆盖独立端口、免令牌连接、快照送审、区域批注、时间轴定位、提交回读和暂停接管。');
+if (!process.exitCode) console.log('桌面协作通过，覆盖独立端口、免令牌连接、快照送审、区间框选、时间轴定位、两端回读、暂停接管和跨帧率对比。');

@@ -1,6 +1,6 @@
 using C = MakoKaraGenerator.Scripting.V2.CapabilityNames;
 
-namespace MakoKaraGenerator.MkfxCli.Commands;
+namespace MakoKaraGenerator.Scripting.Compilation;
 
 // Requires 是各用法共同的包能力。Outputs 各行给出一种写入目标和对应的输出能力。
 // 未整理的成员返回 null，与已知无须额外声明的纯计算或只读成员区分。
@@ -12,6 +12,7 @@ internal static class ApiContracts
     private static readonly string[] StyleTargets = ["tokenFamily", "baseToken", "textMark"];
     private static readonly string[] TransformTargets = ["tokenFamily", "baseToken", "line", "group", "textMark", "cluster"];
     private static readonly string[] GraphTargets = ["tokenFamily", "line", "textMark", "group"];
+    private static readonly string[] ProjectBinding = ["project"];
 
     internal static ApiContract? Lookup(string typeName, string memberName, string signature) =>
         (typeName, memberName) switch
@@ -93,7 +94,7 @@ internal static class ApiContracts
                     new
                     {
                         id = "bend", kind = "controller", name = "Bend", entryType = "Bend",
-                        parameters = Array.Empty<string>(), bindingKinds = new[] { "project" },
+                        parameters = Array.Empty<string>(), bindingKinds = ProjectBinding,
                         outputs = new[] { new { id = "stage", kind = "VisualTransform", target = "line", requires, dependsOn = Array.Empty<string>() } },
                     },
                 },

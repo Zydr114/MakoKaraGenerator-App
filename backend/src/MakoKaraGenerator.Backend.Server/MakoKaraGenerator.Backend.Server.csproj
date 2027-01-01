@@ -26,8 +26,10 @@
     <ProjectReference Include="../MakoKaraGenerator.Backend.Hosting/MakoKaraGenerator.Backend.Hosting.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Rendering/MakoKaraGenerator.Backend.Rendering.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Rendering.Skia/MakoKaraGenerator.Backend.Rendering.Skia.csproj" />
+    <ProjectReference Include="../MakoKaraGenerator.Scripting.Abstractions/MakoKaraGenerator.Scripting.Abstractions.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Runtime.Hosting/MakoKaraGenerator.Runtime.Hosting.csproj" />
   </ItemGroup>
   <Import Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Project="../../build/MakoMediaEnvelope.Native.targets" />
   <Import Project="../../build/MakoMediaPresentation.Native.targets" />
+  <Import Project="../Shared/SdkApi/SdkApi.targets" />
 </Project>

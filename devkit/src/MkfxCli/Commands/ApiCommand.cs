@@ -1,7 +1,7 @@
 using System.Text.Json;
 using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.MkfxCli.Cli;
-using MakoKaraGenerator.MkfxCli.Runtime;
+using MakoKaraGenerator.Scripting.Compilation;
 
 namespace MakoKaraGenerator.MkfxCli.Commands;
 
@@ -41,13 +41,7 @@ internal static class ApiCommand
         string query = parsed.Positionals[0].Trim();
         var index = new SdkApiIndex();
         var (match, hits) = index.Search(query, parsed.HasFlag("exact"));
-        var results = hits.Select(index.Describe).Select(item => new
-        {
-            item.Kind, item.Name, item.DeclaringType, item.Namespace, item.Signature,
-            item.ReturnType, item.Parameters, item.Summary, item.Remarks,
-            apiRequirement = SdkApiRevision.Requirement(item.DeclaringType, item.Name),
-            contract = ApiContracts.Lookup(item.DeclaringType, item.Name, item.Signature),
-        }).ToArray();
+        var results = hits.Select(index.Describe).ToArray();
         bool ok = results.Length > 0;
         string? error = ok ? null : $"SDK {sdkVersion} 未找到 “{query}”。可尝试较短的类型名或成员名。";
         if (output.JsonMode) output.WriteJson(new { ok, sdkVersion, query, match, results, error });
@@ -63,9 +57,9 @@ internal static class ApiCommand
                 if (result.Parameters != null)
                     foreach (var parameter in result.Parameters)
                         output.Info($"  {parameter.Name}  {parameter.FullType}");
-                if (result.apiRequirement is { } required)
+                if (result.ApiRequirement is { } required)
                     output.Info($"  顶层 requires  {required}");
-                if (result.contract is not { } contract) continue;
+                if (result.Contract is not { } contract) continue;
                 if (contract.Requires.Length > 0)
                     output.Info($"  requires  {string.Join(", ", contract.Requires)}");
                 foreach (var option in contract.Outputs)

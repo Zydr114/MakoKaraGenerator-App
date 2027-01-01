@@ -4,6 +4,7 @@ using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.MkfxCli.Commands;
 using MakoKaraGenerator.MkfxCli.Runtime;
 using MakoKaraGenerator.MkfxCli.Verification;
+using MakoKaraGenerator.Scripting.Compilation;
 
 namespace MakoKaraGenerator.MkfxCli.Tests;
 

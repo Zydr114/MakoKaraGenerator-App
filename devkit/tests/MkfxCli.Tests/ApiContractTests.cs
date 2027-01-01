@@ -5,6 +5,7 @@ using MakoKaraGenerator.Core.Effects;
 using MakoKaraGenerator.Core.Persistence;
 using MakoKaraGenerator.MkfxCli.Commands;
 using MakoKaraGenerator.Scripting.V2;
+using MakoKaraGenerator.Scripting.Compilation;
 
 namespace MakoKaraGenerator.MkfxCli.Tests;
 

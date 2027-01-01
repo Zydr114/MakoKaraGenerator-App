@@ -13,6 +13,7 @@ test('backend input hashes include the embedded MCP catalog and media envelope s
   const inputs = await backendInputs(resolve(import.meta.dirname, '..'));
   for (const file of [
     'web/openapi.json',
+    '../docs/style-reference/08-api-signature-index.md',
     'build/MakoMediaEnvelope.Native.targets',
     'native/media-envelope/CMakeLists.txt',
     bridge,

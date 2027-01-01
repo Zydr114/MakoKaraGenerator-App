@@ -355,7 +355,7 @@ def validate_dist(dist):
 
 
 def source_input_paths():
-    return ['src', 'web/openapi.json', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props',
+    return ['src', 'web/openapi.json', '../docs/style-reference/08-api-signature-index.md', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props',
             'global.json', 'NuGet.Config', 'NuGet.config',
             'build/MakoMediaPresentation.Native.targets', 'native/media-presentation',
             'build/MakoMediaEnvelope.Native.targets', 'native/media-envelope']

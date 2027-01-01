@@ -30,7 +30,6 @@
     <None Include="../../third-party/resource-han-rounded/LICENSE.txt" Link="third-party/ResourceHanRounded-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Assets/tori.kasuga.txt" LogicalName="MkfxCli.Assets.tori.kasuga.txt" />
     <EmbeddedResource Include="Assets/Backgrounds/*.webp" LogicalName="MkfxCli.Assets.Backgrounds.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../../../docs/style-reference/08-api-signature-index.md" LogicalName="MkfxCli.Assets.api-index.md" />
   </ItemGroup>
 
   <!--
@@ -68,7 +67,6 @@
 
     <ItemGroup>
       <EmbeddedResource Include="$(_ScriptRefsBundleZip)" LogicalName="MkfxCli.Assets.script-refs-bundle.zip" />
-      <EmbeddedResource Include="@(_SdkAbstractionsDll->'%(RootDir)%(Directory)%(Filename).xml')" LogicalName="MkfxCli.Assets.sdk.xml" />
     </ItemGroup>
   </Target>
 
@@ -87,4 +85,5 @@
     </ItemGroup>
   </Target>
 
+  <Import Project="$(MakoBackendRoot)/src/Shared/SdkApi/SdkApi.targets" />
 </Project>

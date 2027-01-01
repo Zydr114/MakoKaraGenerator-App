@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
-using MakoKaraGenerator.MkfxCli.Runtime;
+using MakoKaraGenerator.Scripting.Compilation;
 
 namespace MakoKaraGenerator.MkfxCli.Tests;
 

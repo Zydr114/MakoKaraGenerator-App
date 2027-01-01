@@ -1,5 +1,8 @@
 using System.ComponentModel;
 using System.Text.Json;
+using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Core.Effects;
+using MakoKaraGenerator.Scripting.Compilation;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -8,17 +11,25 @@ namespace MakoKaraGenerator.Backend.Server;
 internal sealed partial class MakoTools
 {
     private static readonly Lazy<EditCatalog> Edits = new(() => new EditCatalog());
+    private static readonly Lazy<SdkApiIndex> SdkIndex = new(() =>
+        new SdkApiIndex(SdkApiIndex.CreateReferences(Path.Combine(AppContext.BaseDirectory, "script-refs", "net10.0"))));
 
     private static bool SupportsEdit(string type, bool allowLibrary) =>
         type is not null && Edits.Value.Commands.ContainsKey(type) &&
         (allowLibrary || type is not ("presetApplications.apply" or "presetApplications.update"));
 
     [McpServerTool(Name = "mako_describe", ReadOnly = true, OpenWorld = false)]
-    [Description("省略 commandType 列出可用于工程内编辑的命令名。指定命令名读取单项 OpenAPI schema 和所需 components.schemas。allowEdit 表示当前授权是否允许写入。")]
-    public CallToolResult Describe(string bindingId, string? commandType = null)
+    [Description("省略查询列出工程内编辑命令。commandType 读取单项 OpenAPI schema。或用 sdkQuery（如 BeatClock.Phase）查询部署 SDK 的签名、最低 API 要求和清单建议，允许 exact、offset 和 limit（默认 25，最多 50）。静态能力不保证设备可用或脚本编译成功。")]
+    public CallToolResult Describe(string bindingId, string? commandType = null, string? sdkQuery = null,
+        bool? exact = null, int? offset = null, int? limit = null)
     {
         var grant = Grant;
         if (!grants.Bound(grant, bindingId)) return Unbound();
+        if (sdkQuery is not null)
+            return commandType is not null ? Invalid("commandType 与 sdkQuery 只能指定一个。") :
+                DescribeSdk(sdkQuery, exact ?? false, offset ?? 0, limit ?? 25);
+        if (exact is not null || offset is not null || limit is not null)
+            return Invalid("exact、offset 和 limit 仅用于 sdkQuery。");
         var edits = Edits.Value;
         if (commandType is null)
             return Output(new { edits.ContractVersion, grant.AllowEdit, grant.AllowLibrary,
@@ -26,6 +37,32 @@ internal sealed partial class MakoTools
         if (!SupportsEdit(commandType, grant.AllowLibrary) || !edits.Commands.TryGetValue(commandType, out var schema))
             return Invalid("未知或超出工程编辑范围的命令。请省略 commandType 获取支持的命令名。");
         return Output(new { edits.ContractVersion, grant.AllowEdit, commandType, schema, components = edits.Components(schema) });
+    }
+
+    private CallToolResult DescribeSdk(string query, bool exact, int offset, int limit)
+    {
+        if (query.Length > 256 || string.IsNullOrWhiteSpace(query) || query.Any(char.IsControl)
+            || query.AsSpan().IndexOfAny('/', '\\', ':') >= 0 || query.Contains("..", StringComparison.Ordinal))
+            return Invalid("sdkQuery 必须为 1 至 256 个字符的类型、成员或能力名，不接受路径。");
+        if (offset < 0 || limit is < 1 or > 50) return Invalid("offset 不得为负，limit 须为 1 至 50。");
+        query = query.Trim();
+        try
+        {
+            var index = SdkIndex.Value;
+            var (match, hits) = index.Search(query, exact);
+            return Output(new
+            {
+                EffectPackageProfiles.V2.SdkVersion, EffectPackageProfiles.V2.PackageVersion, EffectPackageProfiles.V2.ShaderProfile,
+                capabilities = EffectPackageProfiles.SupportedV2Capabilities.Order(StringComparer.Ordinal),
+                query, match, total = hits.Length, offset, limit,
+                results = hits.Skip(offset).Take(limit).Select(index.Describe),
+            });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or BadImageFormatException or InvalidOperationException or System.Xml.XmlException)
+        {
+            return Failure(new(BackendErrorCode.TaskUnavailable, "部署的 SDK 参考集或查询索引不可用，请检查安装。"));
+        }
     }
 
     private sealed class EditCatalog

@@ -64,10 +64,11 @@ const frameReady = (page, n) => page.waitFor(`!!document.querySelector('${overla
 const waitForEditing = page => page.waitFor(`document.querySelector('${toggle}')?.matches(':disabled,[data-disabled]') &&
   document.querySelector('.annotation-bar')?.textContent.includes('Agent 制作中')`, step, 15_000);
 
-async function screenshot(page, file) {
+async function screenshot(page, file, anchor = overlay) {
   if (process.env.MAKO_REVIEW_SCREENSHOT !== '1') return;
-  assert(await page.eval(`!!document.querySelector('${overlay}') &&
-    !document.querySelector('.app-settings, .mcp-prompt, [role=dialog]')`));
+  // 恢复写入后可关闭批注层。接管截图以当前请求为准，仍须排除连接设置和弹窗。
+  await page.waitFor(`!!document.querySelector(${JSON.stringify(anchor)}) &&
+    !document.querySelector('.app-settings, .mcp-prompt, [role=dialog]')`, step, 10_000);
   await writeFile(join(out, file), await page.screenshot(), { flag: 'wx', mode: 0o600 });
 }
 
@@ -313,7 +314,9 @@ async function smoke() {
   });
   const scope = '.agent-request[aria-label="Agent 请求"]';
   await ui.wait(page, 'button', '拒绝', { scope, timeout: 15_000 });
-  await screenshot(page, 'request.png');
+  step = '核对关闭请求并截图';
+  await screenshot(page, 'request.png', scope);
+  step = '拒绝后核对工程和请求回执';
   await ui.click(page, 'button', '拒绝', { scope });
   await page.waitFor(`!document.querySelector('${scope}')`, step, 15_000);
   const kept = await remote.call('mako_status', { bindingId });

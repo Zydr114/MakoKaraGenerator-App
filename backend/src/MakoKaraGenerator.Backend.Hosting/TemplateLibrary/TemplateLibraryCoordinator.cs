@@ -156,8 +156,13 @@ internal sealed partial class TemplateLibraryCoordinator : IDisposable
     }
 
     /// <summary>独立库回执；准入先固定typed意图，修订、存在性和新身份只在执行owner中处理。</summary>
+    internal Task<BackendOperationResult<TemplateLibraryCommandResponse>> ExecuteTemplateLibraryCommandAsync(string clientId,
+        string libraryId, TemplateLibraryCommandRequest request, CancellationToken cancellationToken = default) =>
+        ExecuteTemplateLibraryCommandAsync(clientId, libraryId, request, null, cancellationToken);
+
     internal async Task<BackendOperationResult<TemplateLibraryCommandResponse>> ExecuteTemplateLibraryCommandAsync(string clientId,
-        string libraryId, TemplateLibraryCommandRequest request, CancellationToken cancellationToken = default)
+        string libraryId, TemplateLibraryCommandRequest request,
+        Func<PreparedTemplateLibraryEdit, Task<BackendErrorResponse?>>? beforeCommit, CancellationToken cancellationToken)
     {
         TemplateLibraryCommandRequest captured;
         try { captured = TemplateLibraryCommandCodec.Capture(request); }
@@ -215,6 +220,8 @@ internal sealed partial class TemplateLibraryCoordinator : IDisposable
                             var upper = new TemplateLibraryCommandResponse(libraryId, previous, upperRevision, prepared.Changed, prepared.TemplateId);
                             TemplateLibraryResponseBudget.Check(BackendOperationResult<TemplateLibraryCommandResponse>.Success(upper),
                                 _receipts.MaxReceiptBytes, countValues: false, options: JsonSerializerOptions.Default);
+                            if (beforeCommit is not null && await beforeCommit(prepared).ConfigureAwait(false) is { } blocked)
+                                return BackendOperationResult<TemplateLibraryCommandResponse>.Rejected(blocked);
                             var committed = await _templateLibrary.CommitPreparedAsync(prepared).ConfigureAwait(false);
                             // No fallible IO, validation, or cancellation check after the repository publication point.
                             return BackendOperationResult<TemplateLibraryCommandResponse>.Success(upper with { Revision = TemplateRevision(committed) });

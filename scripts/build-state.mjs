@@ -28,7 +28,7 @@ export function webInputs(root) {
 
 /** 后端发布的输入，规则同 backend/tools/backend-web-host/host.py 的 source_input_paths。 */
 export const BACKEND_INPUT_PATHS = Object.freeze([
-  'src', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props',
+  'src', 'web/openapi.json', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props',
   'global.json', 'NuGet.Config', 'NuGet.config',
   'build/MakoMediaPresentation.Native.targets', 'native/media-presentation',
   'build/MakoMediaEnvelope.Native.targets', 'native/media-envelope',

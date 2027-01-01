@@ -9,9 +9,10 @@ import { nativeSources } from '../scripts/desktop-build.mjs';
 
 const bridge = 'native/media-envelope/mkg-envelope-bridge.c';
 
-test('backend input hashes include the media envelope build definition and sources', async () => {
+test('backend input hashes include the embedded MCP catalog and media envelope sources', async () => {
   const inputs = await backendInputs(resolve(import.meta.dirname, '..'));
   for (const file of [
+    'web/openapi.json',
     'build/MakoMediaEnvelope.Native.targets',
     'native/media-envelope/CMakeLists.txt',
     bridge,

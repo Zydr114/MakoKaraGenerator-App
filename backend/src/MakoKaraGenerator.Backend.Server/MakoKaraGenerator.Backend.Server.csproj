@@ -18,6 +18,8 @@
   <ItemGroup>
     <EmbeddedResource Include="../../web/openapi.json" LogicalName="MakoKaraGenerator.Backend.Server.openapi.json" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <None Update="Mcp/ModelContextProtocol-LICENSE.txt" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" TargetPath="notices/ModelContextProtocol-LICENSE.txt" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Contracts/MakoKaraGenerator.Backend.Contracts.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Hosting/MakoKaraGenerator.Backend.Hosting.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Rendering/MakoKaraGenerator.Backend.Rendering.csproj" />

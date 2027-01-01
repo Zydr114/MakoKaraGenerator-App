@@ -74,6 +74,7 @@ export class ReviewStore {
   readonly state$ = new ObservableValue(NO_REVIEW.get());
   private reading?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
+  private matching?: { roundId: string; saveDue: boolean };
 
   constructor(readonly api: MakoClient['collaboration'], readonly sessionId: string) {}
 
@@ -123,9 +124,27 @@ export class ReviewStore {
     this.state$.set({ ...state, drafts, writeError: undefined });
   }
 
+  /** 冷启动测量可能晚于草稿定时器。只短暂合并本轮的自动保存，手动保存和离开时的 flush 始终立即执行。 */
+  waitForLineMatch(roundId: string) {
+    const match = this.matching = { roundId, saveDue: false };
+    const release = () => {
+      clearTimeout(limit);
+      if (this.matching !== match) return;
+      delete this.matching;
+      if (match.saveDue && this.state$.get().data?.rounds[0]?.roundId === roundId) void this.flush();
+    };
+    const limit = setTimeout(release, 3000);
+    return release;
+  }
+
   private schedule() {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.flush(), 550);
+    if (this.matching) this.matching.saveDue = false;
+    this.timer = setTimeout(() => {
+      if (this.matching && this.state$.get().data?.rounds[0]?.roundId === this.matching.roundId) {
+        this.matching.saveDue = true;
+      } else void this.flush();
+    }, 550);
   }
 
   async flush(id?: string) {

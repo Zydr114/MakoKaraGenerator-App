@@ -64,8 +64,12 @@ export function useReviewLineMatch(session: EditorSession, store: ReviewStore | 
       store.edit(head, { ...draft, notes: draft.notes.map(n => n === note ? { ...n, ...hit, scope: 'line' } : n) });
     };
     // 测量不可用时保留纯区域意见，用户仍能手动关联。
-    void read().catch(() => {}).finally(() => { if (!request.signal.aborted) setMatch(undefined); });
-    return () => request.abort();
+    const resumeSave = store.waitForLineMatch(roundId);
+    void read().catch(() => {}).finally(() => {
+      resumeSave();
+      if (!request.signal.aborted) setMatch(undefined);
+    });
+    return () => { request.abort(); resumeSave(); };
   }, [match, active, paused, session, store]);
   const findLine = (note: ReviewNoteDto, point?: VideoPoint) => {
     if (round?.preview) setMatch({ note, point, roundId: round.roundId, preview: round.preview, revision: session.latestRevision });

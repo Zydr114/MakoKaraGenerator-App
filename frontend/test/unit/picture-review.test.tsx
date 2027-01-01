@@ -248,6 +248,33 @@ it('第 6473 帧框选只关联画面中的尾句，异步返回保留期间填�
   expect(note.tokenId).toBeUndefined();
 });
 
+it.each(['识别完成', '识别超时', '手动保存', '离开画面'])('快速输入后%s，草稿只写一次并保留已确认的关联', async action => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const finish = delayMeasurement();
+  change.mockResolvedValueOnce(snapshot({ ...round, reviewRevision: revision('2') }));
+  await state({});
+  await render();
+  await click('批注');
+  draw(130, 117, 130, 117);
+  const field = host.querySelector<HTMLTextAreaElement>('.review-note textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, '向上移');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(850); });
+  expect(change).not.toHaveBeenCalled();
+  if (action === '手动保存') await click('保存草稿');
+  if (action === '离开画面') await state({ attached: false });
+  if (action === '识别超时') await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+  if (action !== '识别完成') expect(change).toHaveBeenCalledOnce();
+  await act(async () => finish(measured()));
+  await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+  expect(change).toHaveBeenCalledOnce();
+  const saved = change.mock.calls[0]![1].notes![0]!;
+  expect(saved).toMatchObject({ text: '向上移', frameIndex: 0, scope: action === '识别完成' ? 'line' : 'region' });
+  expect(saved.lineId).toBe(action === '识别完成' ? 'line-1067' : undefined);
+});
+
 it.each(['换帧', '新选区', '手动关联', '删除', '断开', '换轮次'])('%s使迟到的测量失效，不得误绑或恢复已删除的批注', async action => {
   const finish = delayMeasurement();
   await state({});

@@ -20,7 +20,7 @@ it.skipIf(!sdk)('从独立 Pi 配置加载原生 CodeMode 并使用 Skill、编�
       name: 'CodeMode test', audioAssetId: audio.assetId,
       composition: { canvasWidth: 320, canvasHeight: 180, frameRateNumerator: 30, frameRateDenominator: 1, outputDurationUs: 1_000_000 },
     });
-    const { endpoint } = await client.mcp.createGrant(id, true, { local: true, port: await testMcpPort() });
+    const { endpoint } = await client.mcp.createGrant(id, true, { local: true, allowLibrary: true, port: await testMcpPort() });
     const cwd = await mkdtemp(join(backend.profile, 'pi-'));
     const runner = fileURLToPath(new URL('../support/pi-codemode.mjs', import.meta.url));
     const { stdout } = await promisify(execFile)(process.execPath, [runner, resolve(sdk!), endpoint, id], {

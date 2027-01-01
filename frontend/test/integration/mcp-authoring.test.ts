@@ -40,12 +40,15 @@ async function initEffect(cwd: string) {
   return packEffect(cwd, 'dist');
 }
 
-async function changeSource(cwd: string) {
-  const path = join(cwd, 'DemoMcp', 'package', 'src', 'DemoMcp.cs');
-  const source = await readFile(path, 'utf8');
+function higherLift(source: string) {
   const modified = source.replace('-data.LiftPx * envelope', '-(data.LiftPx + 26.0) * envelope');
   expect(modified).not.toBe(source);
-  await writeFile(path, modified);
+  return modified;
+}
+
+async function changeSource(cwd: string) {
+  const path = join(cwd, 'DemoMcp', 'package', 'src', 'DemoMcp.cs');
+  await writeFile(path, higherLift(await readFile(path, 'utf8')));
   await run(cli, ['refresh', 'DemoMcp'], { cwd, timeout: 60_000, windowsHide: true });
   return packEffect(cwd, 'revised');
 }
@@ -71,6 +74,40 @@ async function compilePackage(remote: ReturnType<typeof agent>, round: Round, ve
   const compiled = await remote.invoke('mako_compile', { ...round, operationId: version + '-compile', packageAssetId, exportId });
   expect(compiled).toMatchObject({ succeeded: true, stale: false });
   return inspected;
+}
+
+// Pure MCP never touches a package file, a local CLI or a pre-existing GUI draft.
+function draftAuthor(remote: ReturnType<typeof agent>) {
+  let head: { draftId: string; draftRevision: string; sourceRevision: string };
+  return async (round: Round, version: 'original' | 'revised'): Promise<EffectPackageInspectResponse> => {
+    const { bindingId } = round;
+    const write = (action: string, input: object) => remote.invoke('mako_draft_write', {
+      ...round, action, operationId: version + '-' + action, ...input,
+    });
+    const exact = () => ({ draftId: head.draftId, expectedDraftRevision: head.draftRevision, sourceRevision: head.sourceRevision });
+    if (version === 'original') {
+      const sdk = await remote.invoke('mako_describe', { bindingId, sdkQuery: 'BeatClock.Phase', exact: true });
+      expect(sdk.results).toContainEqual(expect.objectContaining({ name: 'Phase', apiRequirement: 'sdk.api.2.10.r1' }));
+      head = await write('scaffold', { template: 'visual', name: 'DemoMcp', packageId });
+      expect(head).toMatchObject({ packageId, exportId, canCompile: true });
+    } else {
+      const contents = await remote.invoke('mako_draft_read', { bindingId, ...exact(), view: 'files' });
+      const file = contents.files.find((item: { role: string }) => item.role === 'csharp');
+      const previous = head;
+      head = await write('update', { ...exact(), files: [{ path: file.path, text: higherLift(file.text) }] });
+      expect(head.sourceRevision).not.toBe(previous.sourceRevision);
+      expect(head.draftId).toBe(previous.draftId);
+    }
+    const compiled = await write('compile', exact());
+    expect(compiled).toMatchObject({ succeeded: true, stale: false });
+    const asset = await write('export', exact());
+    const archive = await remote.invoke('mako_draft_read', { bindingId, ...exact(), view: 'package' });
+    expect(archive.final).toBe(true);
+    expect(createHash('sha256').update(Buffer.from(archive.base64, 'base64')).digest('hex')).toBe(asset.sha256);
+    const inspected = await remote.invoke('mako_mkfx_inspect', { bindingId, packageAssetId: asset.assetId });
+    expect(inspected).toMatchObject({ structureValid: true, packageId, reference: { kind: 'asset', packageAssetId: asset.assetId } });
+    return inspected;
+  };
 }
 
 async function publish(gui: MakoClient, id: string, remote: ReturnType<typeof agent>, round: Round, summary: string) {
@@ -115,7 +152,7 @@ async function createTimedProject(client: MakoClient) {
   return { id, revision: timing.projectRevision };
 }
 
-it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，重打包更新后对比两轮快照', async ctx => {
+it.for(['MCP', 'CLI'])('本机 Agent 用 %s 制作模板，按区间批注改源码，更新后对比两轮快照', { timeout: 360_000 }, async (mode, ctx) => {
   const backend = await startTestBackend('mcp-authoring');
   let client: MakoClient | undefined;
   try {
@@ -124,8 +161,8 @@ it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，�
     const gpu = backends.some(b => b.renderBackend === 'gpu' && b.available);
     if (!gpu && !cliPath) return ctx.skip('SDK v2 预演需要 GPU');
     expect(gpu, '显式请求真实 CLI 联调时需要 GPU').toBe(true);
-    const bytes = await initEffect(backend.profile);
-    if (!bytes) return ctx.skip('未安装 mkfx。可用 MAKO_MKFX_CLI 指定发布产物');
+    const bytes = mode === 'CLI' ? await initEffect(backend.profile) : undefined;
+    if (mode === 'CLI' && !bytes) return ctx.skip('未安装 mkfx。可用 MAKO_MKFX_CLI 指定发布产物');
 
     const { id, revision } = await createTimedProject(client);
     const grant = await client.mcp.createGrant(id, true, { local: true, allowLibrary: true, port: await testMcpPort() });
@@ -137,7 +174,24 @@ it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，�
     const { bindingId } = attached;
     const { roundId } = await remote.invoke('mako_round_begin', { bindingId, expectedRevision: revision, operationId: 'begin' });
     const round = { bindingId, roundId, expectedRevision: revision };
-    const inspected = await compilePackage(remote, round, 'original', bytes);
+    if (mode === 'MCP') {
+      const read = (view: string, params = {}) => remote.invoke('mako_project_read', { bindingId, expectedRevision: revision, view, ...params });
+      const scene = await read('measurements', { timeUs: sample.timeUs });
+      expect(scene).toMatchObject({ mode: 'time', timeUs: sample.timeUs, canvasWidth: 640, canvasHeight: 360 });
+      expect(scene.elements.length).toBeGreaterThan(0);
+      const fonts = await read('fonts', { limit: 3 });
+      expect(fonts.families.length).toBeGreaterThan(0);
+      const glyphs = await remote.invoke('mako_evaluate', { bindingId, expectedRevision: revision,
+        kind: 'font', text: '光', family: fonts.families[0] });
+      expect(glyphs).toHaveProperty('resolvedFamily');
+      const { waveform } = await read('waveform');
+      expect(waveform.available).toBe(true);
+      const peaks = await read('waveformPeaks', { waveformId: waveform.waveformId, level: 0, offset: 0, limit: 1 });
+      expect(peaks.peaks).toHaveLength(1);
+      expect(peaks.peaks[0][0]).toBeLessThanOrEqual(peaks.peaks[0][1]);
+    }
+    const author = draftAuthor(remote);
+    const inspected = bytes ? await compilePackage(remote, round, 'original', bytes) : await author(round, 'original');
 
     const list = async (libraryId: string): Promise<TemplateListResponse> =>
       remote.invoke('mako_template_read', { bindingId, view: 'list', libraryId });
@@ -228,20 +282,23 @@ it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，�
     const firstReview = await publish(client, id, remote, firstRound, '使用本轮制作的效果包，关闭辉光。');
     const firstPng = await reviewFrame(remote, bindingId, firstReview);
     const feedback = '保留现有参数，唱到每个字时比现在多上移 26 像素。';
+    const note = { annotationId: 'lift', scope: 'application', intent: 'change', applicationId: applicationId!,
+      frameIndex: 12, endFrameIndex: 23, text: '这一段上移' } as const;
     const draft = await client.collaboration.change(id, {
-      roundId, action: 'draft', expectedReviewRevision: firstReview.reviewRevision, notes: [], feedback,
+      roundId, action: 'draft', expectedReviewRevision: firstReview.reviewRevision, notes: [note], feedback,
     });
     await client.collaboration.change(id, {
       roundId, action: 'submit', expectedReviewRevision: draft.rounds[0]!.reviewRevision,
     });
     const submitted = await remote.invoke('mako_review_read', { bindingId, roundId });
-    expect(submitted).toMatchObject({ state: 'submitted', feedback, notes: [] });
+    expect(submitted).toMatchObject({ state: 'submitted', feedback, notes: [{ ...note, timeUs: '500000', endTimeUs: '958333' }] });
     const second = await remote.invoke('mako_round_begin', {
       bindingId, operationId: 'second', expectedRevision: updated.projectRevision, parentRoundId: roundId,
       submittedReviewRevision: submitted.submittedReviewRevision,
     });
     const secondRound = { ...firstRound, roundId: second.roundId };
-    const revised = await compilePackage(remote, secondRound, 'revised', await changeSource(backend.profile));
+    const revised = bytes ? await compilePackage(remote, secondRound, 'revised', await changeSource(backend.profile))
+      : await author(secondRound, 'revised');
     expect(revised.packageRevision).not.toBe(inspected.packageRevision);
 
     // 两轮送审保持同一模板、参数和应用，只切换包的源码修订。
@@ -281,4 +338,4 @@ it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，�
     client?.dispose();
     await backend.stop();
   }
-}, 360_000);
+});

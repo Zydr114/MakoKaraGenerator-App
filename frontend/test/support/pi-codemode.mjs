@@ -49,6 +49,17 @@ try {
     const base = { bindingId, expectedRevision: project.projectRevision };
     await call('mako_describe', { bindingId, commandType: 'project.rename' });
     const { roundId } = await call('mako_round_begin', { ...base, operationId: 'pi-begin' });
+    const sdk = await call('mako_describe', { bindingId, sdkQuery: 'BeatClock.Phase', exact: true });
+    if (sdk.results[0]?.apiRequirement !== 'sdk.api.2.10.r1') throw new Error('SDK declaration missing');
+    const round = { ...base, roundId };
+    const draft = await call('mako_draft_write', { ...round, action: 'scaffold', template: 'graph',
+      name: 'PiGraph', operationId: 'pi-scaffold' });
+    const target = { bindingId, draftId: draft.draftId, expectedDraftRevision: draft.draftRevision,
+      sourceRevision: draft.sourceRevision };
+    const inspection = await call('mako_draft_read', { ...target, view: 'inspect' });
+    if (!inspection.structureValid || draft.canCompile) throw new Error('Bad declarative scaffold');
+    const asset = await call('mako_draft_write', { ...round, ...target, action: 'export', operationId: 'pi-export' });
+    if (!asset.assetId) throw new Error('Missing exported asset');
     const changed = await call('mako_edit', { ...base, roundId, operationId: 'pi-edit',
       edits: [{ type: 'project.rename', name: 'CodeMode verified' }] });
     const frame = await tools.mcp__mako__mako_frame({ bindingId, expectedRevision: changed.projectRevision,

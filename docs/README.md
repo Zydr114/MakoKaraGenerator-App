@@ -2,7 +2,7 @@
 
 本目录面向参与 **MakoKaraGenerator-App** 研发与维护的开发者，提供从系统全局架构、子系统深度设计、HTTP API 合同到 `.mkfx` 特效 SDK 的完整技术参考。
 
-> **当前代码基线**　产品版本 `v0.127.0` · 工程 Schema `v43` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.91.0`（124 个路径、140 个显式方法、810 个 schema、109 种工程命令）。
+> **当前代码基线**　产品版本 `v0.127.0` · 工程 Schema `v43` / 歌词 Schema `v22` / 模板库 Schema `v11` · HTTP 协议 `v1` / API 合同 `1.92.0`（124 个路径、140 个显式方法、810 个 schema、109 种工程命令）。
 
 ---
 
@@ -25,7 +25,7 @@
 
 ### 2.1 根目录 `docs/` 现有专题文档
 
-- [本机 Agent 连接与工程共编](makokara-mcp.md)说明如何配置原生 MCP 和内置 Skill、免令牌重连、上传效果包、应用模板、逐帧批注与多轮审片。[MkfxDevKit](../devkit/README.md)提供独立 CLI 与两份 Skill。
+- [本机 Agent 连接与工程共编](makokara-mcp.md)说明如何配置原生 MCP 和内置 Skill、免令牌重连、上传效果包、应用模板、纯 MCP 写包、区间批注与上一轮对比。[MkfxDevKit](../devkit/README.md)提供独立 CLI 与两份 Skill。
 - [MakoKara MCP 开发方案](plan/makokara-mcp.md)与[接入调研和复现实验](plan/makokara-mcp-research.md)说明同机 Agent 共编、逐轮恢复、画面批注和 MkfxDevKit 独立分发的设计与验收计划。
 - [统一波形编辑器](plan/unified-waveform.md)说明当前轨叠加、下方多轨对照、自动分行、跨页选区和桌面验收方法。
 - [「画面」工作区设计提案](plan/picture-workspace.md)梳理编排与外观共用的选区、预览、属性和时间轴，并列出组件复用边界与验证方法。
@@ -50,7 +50,7 @@
 - [Skia 渲染管线与 GPU 后端架构](../backend/docs/architecture/render-skia-gpu-backend.md)
 - [当前后端 HTTP API 完整规范](../backend/docs/architecture/backend-api.md)
 - [本机 MCP 工程授权](../backend/docs/architecture/backend-api.md#31-本机-mcp-工程授权)说明桌面与浏览器 GUI 如何管理授权、暂停写入并识别编辑来源，以及 Agent 如何通过独立凭证或本机免令牌模式连接同一后端的独立端口 `/mcp`。
-- [工程审片](../backend/docs/architecture/backend-api.md#32-工程审片)涵盖成片读取、逐帧批注、提交与批准、修订冲突处理。
+- [工程审片](../backend/docs/architecture/backend-api.md#32-工程审片)涵盖快照读取、单帧与区间批注、提交与批准、修订冲突处理。
 
 ### 2.3 前端专题文档（`frontend/docs/`）
 

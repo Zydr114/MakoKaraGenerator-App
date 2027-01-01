@@ -2,6 +2,20 @@
 
 > 本文保留完整目标设计。原调研基线为 App `17330c02`、HTTP 合同 1.87.0、DevKit `fe3c805`。[调研与复现实验](makokara-mcp-research.md)记录了已验证的编辑、编译和导出路径。
 
+## P4 当前进度
+
+起点为 P3 验收提交 `9fe95b18`。本次 HTTP 合同 1.92.0，工程 Schema 43。下面列出当前交付边界。后文的工具分组、权限和文件操作仍包括规划内容，已实现的接口请以[使用指南](../makokara-mcp.md)和[等权覆盖清单](makokara-mcp-coverage.md)为准。
+
+| 工作 | 当前实现 | 验收方式 |
+| --- | --- | --- |
+| 写包 | 同一套五类骨架供独立 CLI 和宿主调用。MCP 直接修改所建草稿的文本和清单，编译或检查后将指定修订导出为授权资源 | [双路径测试](../../frontend/test/integration/mcp-authoring.test.ts)分别从空白开始，创建模板、试看、应用、按区间意见改源码，核对两轮同帧差异 |
+| SDK | CLI 和 `mako_describe` 按部署引用集查询实际成员、参数、增量 API 要求及清单建议 | 交叉核对查询结果，设备与运行结果由 Worker 验证 |
+| 工程检查 | 静态样式、历史、资源摘要、布局及指定时刻的几何、字体目录和检查、表达式试算、波形窗口 | 测试只读授权、无效目标、修订冲突和实际测量 |
+| 画面 | 区间包含首尾帧，沿用单帧批注。暂停时可按时间并排看本轮与上一轮快照 | [桌面验收](../../scripts/mcp-review-smoke.mjs)覆盖画面、时间轴、两种帧率、暂停接管和批准 |
+| 等权核对 | 已将公开 HTTP 方法、命令、MCP 工具和 GUI 动作分类，新增未归类项由[根测试](../../tests/mcp-coverage.test.mjs)报告 | 仍待实现的独立命令、素材及应用级操作按授权和风险分批推进 |
+
+本阶段继续沿用用户主动授权的当前工程。撤销重做、歌词资产导入、音频分析采用、音轨替换与清除、背景资产设置仍需 GUI 处理。下一步先明确历史操作与人工编辑的边界，再统一素材来源、导入计划和作业授权。批准、授予与撤销权限始终由用户进行。
+
 ## P3 实施与验收
 
 本轮从 `73128525` 和 HTTP 1.90.0 演进到 1.91.0。工程 Schema 保持 43。保留 P0 的本机授权、P1 的工程内原子编辑与恢复点、P2 的批注及历史读取和 P3 已有的效果包制作工具。用户继续使用画面工作区，Agent 通过同一工程的实际修订进行编辑。工具列表以运行实例为准，详见[操作指南](../makokara-mcp.md)。
@@ -14,7 +28,7 @@
 | P3.4 | 画面预览、属性栏和时间轴共同承载批注 | 未连接时界面不变。制作时禁用批注，可暂停接管。框选时不移动歌词 |
 | P3.5 | 提交意见、回复、完成与续接 | 独立实例验证真实预览、隐私、第二轮和重启。不改使用者的 Agent 配置和工作工程 |
 
-暂不引入专门的聊天界面、强制整片渲染或跨机接入。P4 再评估无 CLI 写包、区间批注和并排对比。
+暂不引入专门的聊天界面、强制整片渲染或跨机接入。
 
 [接入与授权](#2-在现有编辑路径上接入) · [工具映射](#3-工具如何落到-http-能力) · [恢复点与轮次](#4-直接编辑恢复点和轮次) · [审片交互](#5-画面工作区中的批注) · [DevKit 回迁](#6-mkfxdevkit-回迁与独立开发) · [分期验收](#7-开发次序与验收)
 
@@ -266,12 +280,12 @@ mkfx inspect dist/ChorusFx.mkfx --json
 
 在 init 与 refresh 之间编写源码和素材。按需要验证多导出、材质槽与透明背景。CLI 自测后通过 `mako_asset_import` 送到实际工程，应用前再核对部署和编译，最终在真实用户工程上抽帧。CLI 试样和工程试映承担不同的检查任务。
 
-**只有 MCP 的 Agent** 也应能从空白开始。现有 `POST /drafts` 需要包或已有配置，因此需要补齐起点。建议从原 `mkfx init` 提取无 I/O 的骨架生成逻辑和模板数据，供 CLI 与宿主共用。由 `mako_draft_write(action=scaffold)` 按 controller / visual / graph / material / hybrid 创建最小合法包，经现有上传和草稿链路取得 `draftId`。避免在生产环境后台安装 CLI。
+**只有 MCP 的 Agent** 可用 `mako_draft_write(action=scaffold)` 创建 controller、visual、graph、material 或 hybrid。宿主用共享骨架在内存生成归档，经资源和作者草稿服务创建可在 GUI 编辑的草稿。未安装 CLI 时照常开发。
 
-1. 通过 `mako_describe` 获取目标部署支持的 SDK 签名与能力。现有 capabilities 未完整暴露离线索引和增量 API，新增投影从同一份 SDK 元数据及实际 Worker 能力生成。不能仅比较 SDK 版本号。比如涉及 `sdk.api.2.10.r1` 时核对清单 `requires`，同时校验真实读写权限。
-2. 工具可接收按文件的修改。宿主按精确修订读取原包并合成完整输入。只更改 C# 时走全量 `source-revision-jobs`，变化涉及清单、着色器等时走 `package-files`。允许的图片 / 字体替换先检查再提交。当前 API 无法表达的任意新增二进制文件应重建完整包再上传，不虚构热补丁。
-3. 以最新 draft / source 修订编译、回读诊断、试映和验证。采用修订不等同于编译成功。将精确 `GET drafts/{id}/package` 的字节在宿主内流式转成允许使用的 asset，或先保存个人配置再传 configuration 引用。现有 full 模板支持 asset、library、configuration、project 四类包引用，不能直接传 draft ID。
-4. 保存可继续开发的源码、清单和包摘要。未安装 CLI 时明确列出未运行的严格检查和工坊测试。GPU 缺失仍可编写、检查和打包，不能声称已看过实际渲染。兼容依据见 [效果包准入](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs) 和 [作者工作流](../../backend/web/frontend-workflows.md)。
+1. 用 `mako_describe` 的 `sdkQuery` 查询部署版本的签名与 `apiRequirement`。核对清单 `requires`、绑定范围和实际读写权限。静态能力清单不能代替编译和 GPU 试验。
+2. `mako_draft_read` 读取授权创建的草稿。写入同时核对工程、草稿和源码修订。按已有可编辑包内路径提供修改后的完整文本。宿主合并未变化文件，仅修改 C# 时走源码修订，其他文本与清单走整包编辑。新增二进制文件仍需完整组包再上传。
+3. 按修订编译、读诊断、按需显式采用。纯声明包检查结构并在模板候选中验证。`action=export` 将精确归档交给授权资源服务。使用 `mako_mkfx_inspect` 的引用写入模板。更新库后显式更新已有应用。
+4. `view=package` 可按偏移取回原包并核对摘要。只在实际运行后报告 CLI 严格检查、工坊和设备验证结果。可参考[效果包准入](../../backend/src/MakoKaraGenerator.Core/Effects/EffectPackageProfiles.cs)和[作者工作流](../../backend/web/frontend-workflows.md)。
 
 ## 7. 开发次序与验收
 

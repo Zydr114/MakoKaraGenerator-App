@@ -13,7 +13,7 @@ public sealed partial class ProjectSessionRegistry
     {
         if (!TryGet(owner, projectId, out var session))
             return BackendOperationResult<AuthorDraftResponse>.Rejected(MissingSessionError(projectId));
-        using McpTemplateWriter writer = new(this, owner, projectId, session, revision, canWrite);
+        using McpLibraryWriter writer = new(this, owner, projectId, session, revision, canWrite);
         return await AuthorWorkflows.SaveAuthorConfigurationAsync(owner, draftId, request, writer.AcquireAsync,
             CancellationToken.None).ConfigureAwait(false);
     }
@@ -27,7 +27,7 @@ public sealed partial class ProjectSessionRegistry
         string root = Path.Combine(_persistence.StateRoot, "collaboration", "configuration-backups");
         string? backupId = null;
         ScriptConfiguration? restore = null;
-        using McpTemplateWriter writer = new(this, owner, projectId, session, revision, canWrite);
+        using McpLibraryWriter writer = new(this, owner, projectId, session, revision, canWrite);
         try
         {
             if (restoreBackupId is not null)

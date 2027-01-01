@@ -11,7 +11,7 @@ public sealed partial class ProjectSessionRegistry
         if (_persistence is null || !TryGet(owner, projectId, out var session))
             return BackendOperationResult<AuthorDraftDeleteResponse>.Rejected(MissingSessionError(projectId));
         string root = Path.Combine(_persistence.StateRoot, "collaboration", "draft-backups");
-        using McpTemplateWriter writer = new(this, owner, projectId, session, revision, canWrite);
+        using McpLibraryWriter writer = new(this, owner, projectId, session, revision, canWrite);
         return await AuthorWorkflows.MoveMcpDraftAsync(owner, draftId, expectedDraftRevision, root, restore,
             _persistence.MaxMcpCheckpointStorageBytes, DirectoryBytes, writer.AcquireAsync).ConfigureAwait(false);
     }

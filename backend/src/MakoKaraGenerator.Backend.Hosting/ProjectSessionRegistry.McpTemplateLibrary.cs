@@ -10,7 +10,7 @@ public sealed partial class ProjectSessionRegistry
 {
     // Enter the project writer only for publication. Another writer might be resolving
     // personal templates, so never block while holding the library gate.
-    private sealed class McpTemplateWriter(ProjectSessionRegistry registry, string clientId, string projectId,
+    private sealed class McpLibraryWriter(ProjectSessionRegistry registry, string clientId, string projectId,
         ProjectSession session, string expectedRevision, Func<bool> canWrite) : IDisposable
     {
         private bool _locked;
@@ -33,7 +33,7 @@ public sealed partial class ProjectSessionRegistry
     {
         if (_persistence is null || !TryGet(clientId, projectId, out var session))
             return BackendOperationResult<TemplateImportResponse>.Rejected(MissingSessionError(projectId));
-        using McpTemplateWriter writer = new(this, clientId, projectId, session, expectedRevision, canWrite);
+        using McpLibraryWriter writer = new(this, clientId, projectId, session, expectedRevision, canWrite);
         return await TemplateLibrary.ImportTemplatesAsync(clientId, "personal", request,
             beforeCommit: writer.AcquireAsync).ConfigureAwait(false);
     }
@@ -49,7 +49,7 @@ public sealed partial class ProjectSessionRegistry
             return Reject<McpTemplateReceipt>(BackendErrorCode.CommandNotSupported, "不支持此个人模板命令。");
 
         string? backupId = null;
-        using McpTemplateWriter writer = new(this, clientId, projectId, session, expectedRevision, canWrite);
+        using McpLibraryWriter writer = new(this, clientId, projectId, session, expectedRevision, canWrite);
         var operation = await TemplateLibrary.ExecuteTemplateLibraryCommandAsync(clientId, "personal", request,
             BeforeCommit, CancellationToken.None).ConfigureAwait(false);
         return operation.Error is { } error

@@ -36,6 +36,10 @@ import {
   type ExportJobInputSnapshot,
   type LyricBranchSummary,
   type LyricParagraphSettings,
+  type McpCreateGrantRequest,
+  type McpCreateGrantResponse,
+  type McpGrantDto,
+  type McpStatusResponse,
   type MotionBlurSettings,
   type OrchestrationProgram,
   type PerformersReadModel,
@@ -104,6 +108,46 @@ describe('冻结合同', () => {
       expect(createHash('sha256').update(readFileSync(local)).digest('hex'), name).toBe(sha);
     }
     expect(OPENAPI_PATH).toBe(fileURLToPath(new URL('openapi.json', contractDir)));
+  });
+});
+
+describe('MCP 工程授权合同（1.88.0）', () => {
+  const grant: McpGrantDto = {
+    grantId: 'grant-example', projectSessionId: 'project-example', allowEdit: false, attached: false,
+    expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0,
+  };
+
+  it('要求显式选择工程和编辑权限，调用者不能替换授权人', () => {
+    const request: McpCreateGrantRequest = {
+      projectSessionId: grant.projectSessionId, allowEdit: grant.allowEdit,
+      metadata: { requestId: 'r1', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+    };
+    expect(contract.findOperation('POST', '/api/v1/mcp/grants')?.operation).toMatchObject({
+      'x-capability': 'mcp.grants', 'x-receipt-location': 'metadata',
+      requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/McpCreateGrantRequest' } } } },
+    });
+    expect(contract.validateNamed('McpCreateGrantRequest', request)).toEqual([]);
+    for (const invalid of [{ allowEdit: null }, { metadata: null }, { projectSessionId: '' }, { ownerClientId: 'other' }]) {
+      expect(contract.validateNamed('McpCreateGrantRequest', { ...request, ...invalid })).not.toEqual([]);
+    }
+  });
+
+  it('只有签发回执包含凭证，列举和撤销均使用无凭证摘要', () => {
+    const receipt: McpCreateGrantResponse = {
+      grant, token: 'synthetic-example', endpoint: 'http://127.0.0.1:12345/mcp', protocolVersion: '1',
+    };
+    expect(contract.validateResponse('POST', '/api/v1/mcp/grants', 201, receipt)?.issues).toEqual([]);
+    const status: McpStatusResponse = { grants: [{ ...grant, attached: true }], protocolVersion: '1' };
+    for (const [method, path] of [['GET', '/api/v1/mcp/status'], ['DELETE', '/api/v1/mcp/grants/grant-example']] as const) {
+      const op = contract.findOperation(method, path)?.operation;
+      expect(op).toMatchObject({ 'x-capability': 'mcp.grants', 'x-receipt-location': 'none' });
+      expect(op).not.toHaveProperty('requestBody');
+      expect(contract.validateResponse(method, path, 200, status)?.issues).toEqual([]);
+      expect(contract.validateResponse(method, path, 200, { ...status, token: receipt.token })?.issues).not.toEqual([]);
+      const leaked = { ...status, grants: [{ ...grant, token: receipt.token }] };
+      expect(contract.validateResponse(method, path, 200, leaked)?.issues).not.toEqual([]);
+    }
+    expect(contract.findOperation('POST', '/mcp')).toBeNull();
   });
 });
 

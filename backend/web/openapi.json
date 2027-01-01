@@ -3,8 +3,8 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MakoKaraGenerator local backend HTTP API",
-    "version": "1.87.0",
-    "description": "冻结合同1.87.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
+    "version": "1.88.0",
+    "description": "冻结合同1.88.0；HTTP协议1，产品0.127.0。只含当前公共HTTP，不含未来功能及私有Worker。与api-contract.md和其固定行为源共同执行。info.version是合同版本，不是产品/HTTP版本。普通响应可忽略未知字段；请求遵守声明字段及业务门禁。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
   ],
   "x-product-version": "0.127.0",
   "x-http-protocol-version": "1",
-  "x-source-baseline": "7737b9725e9d5b647c6b54542a5e42da5ea0b276",
+  "x-source-baseline": "ec4de25627caf9665623bc36dd301c90dc89697f",
   "x-behavior-contract": "api-contract.md",
   "x-options": {
     "status": 204,
@@ -5057,6 +5057,161 @@
           }
         },
         "x-receipt-location": "none"
+      }
+    },
+    "/api/v1/mcp/grants": {
+      "post": {
+        "operationId": "createMcpGrant",
+        "summary": "为当前客户端已打开的工程签发独立的 MCP 凭证",
+        "tags": [
+          "section-31"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §31。 仅接受 GUI 的 client 认证。独立 MCP 凭证只可用于 /mcp 协议端点。",
+        "x-behavior-section": "31",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpCreateGrantResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpCreateGrantRequest"
+              }
+            }
+          }
+        },
+        "x-receipt-location": "metadata",
+        "x-capability": "mcp.grants",
+        "x-query-validation": {
+          "rejectUnknown": true,
+          "rejectDuplicates": true,
+          "required": []
+        }
+      }
+    },
+    "/api/v1/mcp/grants/{id}": {
+      "delete": {
+        "operationId": "revokeMcpGrant",
+        "summary": "撤销本人已签发的工程授权并返回剩余授权",
+        "tags": [
+          "section-31"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §31。 仅接受 GUI 的 client 认证。独立 MCP 凭证只可用于 /mcp 协议端点。",
+        "x-behavior-section": "31",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "采用服务返回的实际身份；不可由数组下标或本机路径推导。"
+          },
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpStatusResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-receipt-location": "none",
+        "x-capability": "mcp.grants",
+        "x-query-validation": {
+          "rejectUnknown": true,
+          "rejectDuplicates": true,
+          "required": []
+        }
+      }
+    },
+    "/api/v1/mcp/status": {
+      "get": {
+        "operationId": "mcpStatus",
+        "summary": "读取当前客户端管理的工程授权摘要",
+        "tags": [
+          "section-31"
+        ],
+        "description": "执行行为见 api-contract.md 及 ../docs/architecture/backend-api.md §31。 仅接受 GUI 的 client 认证。独立 MCP 凭证只可用于 /mcp 协议端点。",
+        "x-behavior-section": "31",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/HostInstance"
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "统一BackendErrorResponse。HTTP状态/code映射及端点主要拒绝见行为§1.4与对应章节；不是RFC Problem Details。已开始的SSE/字节流若中断不保证还能返回JSON。",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackendErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "成功；任务state及失败报告仍须检查。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpStatusResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-receipt-location": "none",
+        "x-capability": "mcp.grants",
+        "x-query-validation": {
+          "rejectUnknown": true,
+          "rejectDuplicates": true,
+          "required": []
+        }
       }
     },
     "/api/v1/preview-frames/{id}/content": {
@@ -25819,6 +25974,120 @@
           "protocolVersion"
         ],
         "x-clr-type": "MakoKaraGenerator.Backend.Contracts.LyricsLinesResponse"
+      },
+      "McpCreateGrantRequest": {
+        "type": "object",
+        "properties": {
+          "projectSessionId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "allowEdit": {
+            "type": "boolean"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/RequestMetadataDtoInput"
+          }
+        },
+        "required": [
+          "projectSessionId",
+          "allowEdit",
+          "metadata"
+        ],
+        "additionalProperties": false,
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpCreateGrantRequest"
+      },
+      "McpCreateGrantResponse": {
+        "type": "object",
+        "properties": {
+          "grant": {
+            "$ref": "#/components/schemas/McpGrantDto"
+          },
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "description": "私密的 Agent Bearer 凭证，禁止放入 URL、日志或工程。"
+          },
+          "endpoint": {
+            "type": "string",
+            "format": "uri",
+            "minLength": 1
+          },
+          "protocolVersion": {
+            "type": "string",
+            "const": "1"
+          }
+        },
+        "required": [
+          "grant",
+          "token",
+          "endpoint",
+          "protocolVersion"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpCreateGrantResponse",
+        "additionalProperties": false
+      },
+      "McpGrantDto": {
+        "type": "object",
+        "properties": {
+          "grantId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "projectSessionId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "allowEdit": {
+            "type": "boolean"
+          },
+          "attached": {
+            "type": "boolean"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checkpointCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "grantId",
+          "projectSessionId",
+          "allowEdit",
+          "attached",
+          "expiresAtUtc",
+          "checkpointCount"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpGrantDto",
+        "additionalProperties": false
+      },
+      "McpStatusResponse": {
+        "type": "object",
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpGrantDto"
+            }
+          },
+          "protocolVersion": {
+            "type": "string",
+            "const": "1"
+          }
+        },
+        "required": [
+          "grants",
+          "protocolVersion"
+        ],
+        "x-clr-type": "MakoKaraGenerator.Backend.Contracts.McpStatusResponse",
+        "additionalProperties": false
       },
       "MdxModelDto": {
         "type": "object",

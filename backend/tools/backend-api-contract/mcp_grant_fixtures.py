@@ -1,0 +1,30 @@
+"""Synthetic GUI grant wire examples. Never record a live MCP bearer."""
+
+PREFIX = "mcp-grant-"
+
+
+def fixtures():
+    metadata = dict(requestId="request-example", hostInstanceId="host-example", validUntilUtc="2027-01-01T00:01:00Z")
+    create = dict(projectSessionId="project-example", allowEdit=False, metadata=metadata)
+    grant = dict(grantId="grant-example", projectSessionId=create["projectSessionId"], allowEdit=False,
+                 attached=False, expiresAtUtc="2027-01-01T04:00:00Z", checkpointCount=0)
+    receipt = dict(grant=grant, token="synthetic-example", endpoint="http://127.0.0.1:12345/mcp", protocolVersion="1")
+    status = dict(grants=[dict(grant, attached=True)], protocolVersion="1")
+    return [
+        dict(name=PREFIX + name, schema=schema, value=value, valid=valid)
+        for name, schema, value, valid in (
+            ("read-only", "McpCreateGrantRequest", create, True),
+            ("edit", "McpCreateGrantRequest", dict(create, allowEdit=True), True),
+            ("missing-scope", "McpCreateGrantRequest", dict(projectSessionId="project-example", metadata=metadata), False),
+            ("blank-session", "McpCreateGrantRequest", dict(create, projectSessionId=" "), False),
+            ("injected-owner", "McpCreateGrantRequest", dict(create, ownerClientId="another"), False),
+            ("missing-receipt", "McpCreateGrantRequest", dict(projectSessionId="project-example", allowEdit=False), False),
+            ("receipt", "McpCreateGrantResponse", receipt, True),
+            ("empty-token", "McpCreateGrantResponse", dict(receipt, token=""), False),
+            ("attached", "McpStatusResponse", status, True),
+            ("revoked", "McpStatusResponse", dict(status, grants=[]), True),
+            ("leaked-token", "McpStatusResponse", dict(status, token=receipt["token"]), False),
+            ("nested-token", "McpStatusResponse", dict(status, grants=[dict(grant, token=receipt["token"])]), False),
+            ("negative-checkpoints", "McpStatusResponse", dict(status, grants=[dict(grant, checkpointCount=-1)]), False),
+        )
+    ]

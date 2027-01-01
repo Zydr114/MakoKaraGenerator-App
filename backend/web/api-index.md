@@ -1,10 +1,10 @@
 # 冻结 API 清单
 
-合同 **1.87.0** · HTTP **1** · 产品 **0.127.0** · 基线 `7737b9725e9d5b647c6b54542a5e42da5ea0b276` · 2026-12-31。
+合同 **1.88.0** · HTTP **1** · 产品 **0.127.0** · 基线 `ec4de25627caf9665623bc36dd301c90dc89697f` · 2027-01-01。
 
 执行入口：[行为合同](api-contract.md)；机器规范：[openapi.json](openapi.json)；指纹：[contract-manifest.json](contract-manifest.json)。本表由核对过的路由定义生成，不能手工单独扩表。
 
-共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
+共 **120 个路径、135 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。业务成功状态仅表示HTTP操作结果，202须等待job或preview状态。
 
 | 方法 | 路径 | 认证 | 请求 | 成功响应 | 行为源章节 |
 |---|---|---|---|---|---|
@@ -13,6 +13,9 @@
 | POST | `/api/v1/clients` | bootstrap | ClientRegistrationRequest | 201 · ClientRegistrationResponse | §3 |
 | POST | `/api/v1/clients/{id}/heartbeat` | access + clientId | - | 200 · ClientHeartbeatResponse | §3 |
 | GET | `/api/v1/clients/{id}/state` | access + clientId | - | 200 · ClientStateResponse | §3 |
+| GET | `/api/v1/mcp/status` | access + clientId | - | 200 · McpStatusResponse | §31 |
+| POST | `/api/v1/mcp/grants` | access + clientId | McpCreateGrantRequest | 201 · McpCreateGrantResponse | §31 |
+| DELETE | `/api/v1/mcp/grants/{id}` | access + clientId | - | 200 · McpStatusResponse | §31 |
 | GET | `/api/v1/events` | access + clientId | - | 200 · sse | §4 |
 | POST | `/api/v1/assets` | access + clientId | upload | 201 · AssetResponse | §5 |
 | GET | `/api/v1/fonts` | access + clientId | - | 200 · FontListResponse | §6.12 |

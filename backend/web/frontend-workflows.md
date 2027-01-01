@@ -1,6 +1,6 @@
 # 前端 API 调用速查
 
-本文是产品 **0.127.0**、API 合同 **1.87.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP；字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 117 个路径、132 个显式方法、108 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
+本文是产品 **0.127.0**、API 合同 **1.88.0**、HTTP 协议 **1** 的前端使用顺序。它只描述当前公开 HTTP。字段形状以同一提交的 [openapi.json](openapi.json) 和 [api-contract.md](api-contract.md) 为准，跨请求语义以 [详细行为合同](../docs/architecture/backend-api.md) 为准。当前清单为 120 个路径、135 个显式方法、109 个工程命令（准确计数以 [api-index.md](api-index.md) 为准）。CPU/GPU选择与作者闭包分别按当前合同使用，各版本功能与性能证据单列。
 
 ## 1. 从启动到第一个业务请求
 
@@ -20,6 +20,13 @@
 5. 读取 `GET /api/v1/clients/{clientId}/state` 获得当前工程摘要、job 摘要和 `eventCursor`；用带认证头的 fetch 连接 `GET /api/v1/events`。优先使用 `Last-Event-ID`，否则使用 `after`。SSE 的事件只是提示，`resync.required` 后必须重新读取 state、preview 和 job 权威状态。
 
 服务只监听启动输出中的随机 loopback 地址。Origin 必须是启动器允许的精确值；不能假设端口 5000，也不能把 token 放入 URL、localStorage、日志或提交。
+
+### 1.1 为当前工程配置本机 Agent
+
+1. 在 capabilities 中确认 `mcp.grants`。用现有 GUI 身份调用 `GET /api/v1/mcp/status`，按 `projectSessionId` 选择本工程授权。
+2. 由用户选择是否允许编辑，以 `projectSessionId`、`allowEdit` 和 `metadata` 调用 `POST /api/v1/mcp/grants`。将 201 回执的 `endpoint` 和 `token` 提供给本机 Agent 客户端，密钥通过独立的 Bearer 配置传递。不要将密钥放入 URL、日志、工程或浏览器持久存储。
+3. 授权是否已附着以重新查询的 `attached` 为准。到期时间使用响应的 `expiresAtUtc`。授权被撤销、失效或宿主切换时清除界面中保留的密钥。
+4. 断开时调用 `DELETE /api/v1/mcp/grants/{id}`，不带正文。使用响应替换列表，无需重新注册 GUI 客户端。
 
 ## 2. 身份、修订和请求回执
 

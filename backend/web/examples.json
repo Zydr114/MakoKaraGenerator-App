@@ -172830,6 +172830,204 @@
       "valid": true
     },
     {
+      "name": "mcp-grant-read-only",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-edit",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": true,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-missing-scope",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-blank-session",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": " ",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-injected-owner",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false,
+        "metadata": {
+          "requestId": "request-example",
+          "hostInstanceId": "host-example",
+          "validUntilUtc": "2027-01-01T00:01:00Z"
+        },
+        "ownerClientId": "another"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-missing-receipt",
+      "schema": "McpCreateGrantRequest",
+      "value": {
+        "projectSessionId": "project-example",
+        "allowEdit": false
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-receipt",
+      "schema": "McpCreateGrantResponse",
+      "value": {
+        "grant": {
+          "grantId": "grant-example",
+          "projectSessionId": "project-example",
+          "allowEdit": false,
+          "attached": false,
+          "expiresAtUtc": "2027-01-01T04:00:00Z",
+          "checkpointCount": 0
+        },
+        "token": "synthetic-example",
+        "endpoint": "http://127.0.0.1:12345/mcp",
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-empty-token",
+      "schema": "McpCreateGrantResponse",
+      "value": {
+        "grant": {
+          "grantId": "grant-example",
+          "projectSessionId": "project-example",
+          "allowEdit": false,
+          "attached": false,
+          "expiresAtUtc": "2027-01-01T04:00:00Z",
+          "checkpointCount": 0
+        },
+        "token": "",
+        "endpoint": "http://127.0.0.1:12345/mcp",
+        "protocolVersion": "1"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-attached",
+      "schema": "McpStatusResponse",
+      "value": {
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": false,
+            "attached": true,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": 0
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-revoked",
+      "schema": "McpStatusResponse",
+      "value": {
+        "grants": [],
+        "protocolVersion": "1"
+      },
+      "valid": true
+    },
+    {
+      "name": "mcp-grant-leaked-token",
+      "schema": "McpStatusResponse",
+      "value": {
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": false,
+            "attached": true,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": 0
+          }
+        ],
+        "protocolVersion": "1",
+        "token": "synthetic-example"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-nested-token",
+      "schema": "McpStatusResponse",
+      "value": {
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": false,
+            "attached": false,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": 0,
+            "token": "synthetic-example"
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": false
+    },
+    {
+      "name": "mcp-grant-negative-checkpoints",
+      "schema": "McpStatusResponse",
+      "value": {
+        "grants": [
+          {
+            "grantId": "grant-example",
+            "projectSessionId": "project-example",
+            "allowEdit": false,
+            "attached": false,
+            "expiresAtUtc": "2027-01-01T04:00:00Z",
+            "checkpointCount": -1
+          }
+        ],
+        "protocolVersion": "1"
+      },
+      "valid": false
+    },
+    {
       "name": "configured-branch-add",
       "schema": "ProjectCommandDtoInput",
       "value": {
@@ -176662,5 +176860,5 @@
       }
     }
   ],
-  "contractVersion": "1.87.0"
+  "contractVersion": "1.88.0"
 }

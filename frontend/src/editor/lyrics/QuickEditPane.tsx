@@ -31,7 +31,7 @@ export function QuickEditPane(props: {
   return <section className="qe-pane" data-side={side} data-active={active || undefined} aria-label={source.label}
     style={{ '--qe-font': props.family ? `${JSON.stringify(props.family)}, ${fallback}` : fallback } as CSSProperties}>
     <div className="qe-sources" ref={tabs}>
-      <Tabs label={side ? label + '分支' : '快编歌词来源'} className="qe-tabs" value={source.id} onChange={props.onChoose}
+      <Tabs label={side ? label + '分支' : '快编歌词轨'} className="qe-tabs" value={source.id} onChange={props.onChoose}
         options={props.sources.map(b => ({
           value: b.id, label: shortBranchName(b.label),
           badge: props.dirty.has(b.id) ? <span className="qe-unsaved" aria-label="未保存">●</span> : undefined,

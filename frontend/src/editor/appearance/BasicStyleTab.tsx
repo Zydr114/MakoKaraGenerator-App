@@ -279,7 +279,7 @@ export function BasicStyleTab({ picture = false, textBlock = false, store, clien
             aria-expanded={expandedAdvanced} onClick={() => setAdvancedOpen(value => !value)}>
             <Icon name="chevron_right" className="chev" />
             <span>高级样式</span>
-            <small>阴影、辉光与擦除</small>
+            <small>阴影、辉光与扫字</small>
             {advancedCount > 0 && <span className="basic-count" aria-label={`${advancedCount} 项已覆写`}>{advancedCount}</span>}
           </button>}
           {expandedAdvanced && <div className="basic-category-groups">{advancedGroups.map(renderGroup)}</div>}

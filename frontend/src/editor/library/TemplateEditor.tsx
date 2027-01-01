@@ -96,7 +96,7 @@ const SECTIONS: readonly { title: string; ids: readonly TemplateGroupId[] }[] = 
   { title: '注音', ids: ['rubyScale', 'rubyGap'] },
   { title: '未唱', ids: ['unsung', 'stroke', 'shadow', 'glow'] },
   { title: '已唱', ids: ['sung', 'sungStroke', 'sungShadow', 'sungGlow'] },
-  { title: '擦除', ids: ['feather', 'highlight'] },
+  { title: '扫字', ids: ['feather', 'highlight'] },
   { title: '位置与透明', ids: ['position', 'opacity', 'scale'] },
 ];
 /** 行首的短名称（所在组已写明状态；完整名称作开关的可访问名称）。 */
@@ -668,7 +668,7 @@ function highlightFields(highlight: StyleWipeHighlight, set: EffectSetter, disab
         <NumberField label="宽度" labelPlacement="inside" size="sm" step={0.01} suffix="×字号" value={highlight.widthRatio} greaterThan={0} max={2} onCommit={(widthRatio) => set({ ...highlight, widthRatio }, 'widthRatio')} disabled={disabled} />
         <Select label="混合" labelPlacement="inside" size="sm" value={highlight.blend} options={BLEND_OPTIONS} onChange={(blend) => set({ ...highlight, blend }, 'blend')} disabled={disabled} />
       </div>
-      <Note>在擦除线上显示一道亮带，叠在填充与描边之上；羽化为 0 时也会显示。</Note>
+      <Note>在扫字线上显示一道亮带，叠在填充与描边之上；羽化为 0 时也会显示。</Note>
     </>
   );
 }

@@ -182,7 +182,7 @@ function PhoneticsPanel(props: PopoverProps & {
     : failed ? '分析失败，歌词未改动。'
     : loading ? '正在分析本句…'
     : !supported ? '当前连接不支持此操作。'
-    : !preview ? scope === 'line' ? '请重新选择有文字的句子。' : '这条轨道还没有歌词。'
+    : !preview ? scope === 'line' ? '请重新选择有文字的句子。' : '这条歌词轨还没有歌词。'
     : missingLabel ? `词典用于${dictionaryUse}。`
     : scope === 'branch' ? '整轨可能分批写入，需要分次撤销。'
     : action !== 'split' && plan.resplitSegments ? '调整切点和写入注音可能需要分次撤销。'

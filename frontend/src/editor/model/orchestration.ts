@@ -317,7 +317,7 @@ export function currentLayoutText(model: OrchestrationModel, program: Orchestrat
   return kind === 'Auto' ? `布局：${layoutText(kind)}` : '布局：自定义';
 }
 
-export const QUICK_LAYOUT_UNSUPPORTED = '快速布局只支持独立计时、逐字（卡拉 OK）动画的歌词来源；翻译这类跟随主歌词的来源不能套用。';
+export const QUICK_LAYOUT_UNSUPPORTED = '快速布局只支持独立计时、逐字（卡拉 OK）动画的歌词轨；翻译这类跟随主歌词的歌词轨不能套用。';
 
 /**
  * 来源能不能套快速布局（合同 1.18.0：只支持独立计时、逐字动画的来源，否则 UnsupportedSource）。
@@ -332,11 +332,11 @@ export function quickLayoutBlock(branch: { timingMode: LyricBranchTimingMode } |
 /** 快速布局失败的原因（BasicLayoutErrorCode），文字沿用旧版界面。 */
 const LAYOUT_FAILURE_TEXT: Record<string, (label: string) => string> = {
   InvalidPreset: () => '请选择有效的布局预设。',
-  SourceMissing: () => '歌词来源已失效。',
+  SourceMissing: () => '歌词轨已失效。',
   UnsupportedSource: () => QUICK_LAYOUT_UNSUPPORTED,
   InvalidRange: () => '请选择有效的连续歌词段。',
   DiscontiguousRange: () => '请选择连续的歌词行；不连续的对象请在高级编排中分别设置。',
-  PresentationInvalid: () => '这个来源的显示结构没有通过校验，不能套用快速布局。',
+  PresentationInvalid: () => '这条歌词轨的显示结构没有通过校验，不能套用快速布局。',
   RecipeConflict: (label) => `预设“${label}”包含无法安全拆分的范围效果或相对成员，已取消整次操作；不会复制实例或改变种子。`,
   ReferenceConflict: () => '无法安全维护片段引用，已取消整次操作。',
   ScheduleConflict: () => '无法保留未选歌词的原槽位和显示时钟，已取消整次操作；请在高级编排中检查调度规则。',
@@ -510,7 +510,7 @@ export function clipTimeSpan(clip: OrchestrationClip, lines: readonly LineLike[]
 
 // ── 片段编辑（G19-B，合同 1.19.0，W4 设计 §11） ──
 
-export const CLIP_UNSUPPORTED = '片段只支持独立计时、逐字（卡拉 OK）动画的歌词来源；翻译这类跟随主歌词的来源不能建片段。';
+export const CLIP_UNSUPPORTED = '片段只支持独立计时、逐字（卡拉 OK）动画的歌词轨；翻译这类跟随主歌词的歌词轨不能建片段。';
 
 /** 来源能不能编辑片段：判断与快速布局相同（后端同样返回 UnsupportedSource）。不能时返回原因。 */
 export function clipEditBlock(branch: { timingMode: LyricBranchTimingMode } | undefined, program: OrchestrationProgram): string | undefined {
@@ -519,7 +519,7 @@ export function clipEditBlock(branch: { timingMode: LyricBranchTimingMode } | un
 
 /** 片段命令失败的原因（四条命令共用，W4 设计 §11.6）。 */
 const CLIP_FAILURE_TEXT: Record<string, string> = {
-  SourceMissing: '歌词来源已失效。',
+  SourceMissing: '歌词轨已失效。',
   UnsupportedSource: CLIP_UNSUPPORTED,
   ClipExists: '片段编号重复，请重试。',
   TargetStale: '这个片段或这几句已经不在了，请重新选择。',

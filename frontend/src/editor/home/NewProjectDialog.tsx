@@ -255,7 +255,7 @@ export function NewProjectDialog(props: { open: boolean; onClose: () => void; on
           </div>
           {lyricsFile && (
             <Select
-              label="拆分歌词元素"
+              label="拆分文本单元"
               value={split}
               options={importSplitChoices(recommended)}
               onChange={(value) => {

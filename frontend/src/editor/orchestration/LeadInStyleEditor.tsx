@@ -160,7 +160,7 @@ export function LeadInStyleEditor(props: {
         )}
       </StyleGroup>
 
-      <StyleGroup embedded={embedded} title="倒计时动画" current={LEAD_IN_ANIMATION_OPTIONS.find(o => o.value === animation.mode)?.label}>
+      <StyleGroup embedded={embedded} title="前奏倒计时动画" current={LEAD_IN_ANIMATION_OPTIONS.find(o => o.value === animation.mode)?.label}>
         <Select {...field} label="动画模式" value={animation.mode} options={LEAD_IN_ANIMATION_OPTIONS} onChange={(mode) => setAnimation({ mode })} />
         <Select {...field} label="推进方向" value={animation.direction} options={LEAD_IN_DIRECTION_OPTIONS} onChange={(direction) => setAnimation({ direction })} />
         {flashes && (
@@ -189,7 +189,7 @@ export function LeadInStyleEditor(props: {
             <NumberField {...field} label="等待时间" suffix="秒" value={Number(animation.waitingTimeUs) / 1_000_000} min={0} max={60} onCommit={(seconds) => setAnimation({ waitingTimeUs: fromSeconds(seconds) })} />
             <NumberField {...field} label="时间偏移" suffix="秒" value={Number(animation.timeOffsetUs) / 1_000_000} min={-10} max={10} onCommit={(seconds) => setAnimation({ timeOffsetUs: fromSeconds(seconds) })} />
           </div>
-          <Note>等待时间从前奏时长中扣除。负偏移让倒计时提前结束。</Note>
+          <Note>等待时间从前奏倒计时时长中扣除。负偏移让前奏倒计时提前结束。</Note>
         </details>
       </StyleGroup>
 

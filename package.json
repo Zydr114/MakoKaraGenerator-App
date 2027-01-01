@@ -19,6 +19,8 @@
     "test:launcher": "node --experimental-test-module-mocks --test tests/launcher.test.mjs",
     "test:root": "node scripts/run-node-tests.mjs",
     "test:desktop": "node scripts/run-node-tests.mjs --only=desktop",
+    "sync:glossary": "node scripts/sync-glossary-doc.mjs",
+    "check:glossary": "node scripts/check-glossary.mjs",
     "smoke:browser": "node scripts/browser-smoke.mjs",
     "smoke:glow": "node frontend/scripts/glow-smoke.mjs",
     "smoke:layout": "node scripts/layout-check.mjs",

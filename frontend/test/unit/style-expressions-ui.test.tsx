@@ -342,7 +342,7 @@ describe('B-5b 外观页表达式', () => {
   it.each([
     ['阴影', 'unsung.shadow.color'],
     ['辉光', 'unsung.glow.color'],
-    ['擦除与高亮', 'wipe.highlight.color'],
+    ['扫字与高亮', 'wipe.highlight.color'],
   ] as const)('%s 在表达式与固定色间切换时写入各自的属性', async (group, property) => {
     const { store, commands } = fakeAppearance([{ id: 'lead', name: '主唱', color: accent }]);
     const previewClient = clientFor(vi.fn<Evaluate>().mockResolvedValue(colorResponse(accent)));

@@ -43,7 +43,7 @@ export const BASIC_GROUPS = [
   group('strokes', '描边', ['unsung.strokes', 'sung.strokes'], ['unsung.strokes', 'sung.strokes']),
   group('shadow', '阴影', ['unsung.shadow', 'sung.shadow'], ['unsung.shadow', 'sung.shadow']),
   group('glow', '辉光', ['unsung.glow', 'sung.glow'], ['unsung.glow', 'sung.glow']),
-  group('wipe', '擦除与高亮', ['wipe'], ['wipe.featherRatio', 'wipe.highlight']),
+  group('wipe', '扫字与高亮', ['wipe'], ['wipe.featherRatio', 'wipe.highlight']),
   group('ruby', '注音', ['ruby'], ['ruby.relativeScale', 'ruby.gapPx']),
   group('position', '位置与整体', ['opacity', 'scale', 'horizontalAlignment', 'verticalCenterRatio'], ['opacity', 'scale']),
 ];

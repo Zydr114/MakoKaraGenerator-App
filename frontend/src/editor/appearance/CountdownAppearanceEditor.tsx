@@ -95,7 +95,7 @@ export function CountdownAppearanceEditor(props: {
 
       <StaticTextFields<StaticMaterial> appearance={current} disabled={locked} countdown onChange={(next) => props.onChange({ ...current, ...next })} />
 
-      <Group title="已过（点亮 / 填充状态）" className="lead-in-appearance-group">
+      <Group title="已过" className="lead-in-appearance-group">
         <MaterialRow label="已过填充" material={current.elapsed.fill} disabled={locked} onChange={(fill) => commitElapsed({ fill })} />
         <AppearanceRow label="已过描边">
           <Select<'follow' | 'on' | 'off'>
@@ -178,7 +178,7 @@ export function StaticTextFields<M extends StyleMaterial>(props: {
   onChange: (next: StaticTextStyle<M>) => void;
 }) {
   const { disabled: locked, appearance: current } = props;
-  const prefix = props.countdown ? '未到' : '';
+  const prefix = props.countdown ? '待唱' : '';
   const t = current.typography;
   const bold = t.isBold || t.fontWeight >= 700;
   const weights = [...new Set([100, 200, 300, 400, 500, 600, 700, 800, 900, t.fontWeight])].sort((a, b) => a - b);
@@ -193,7 +193,7 @@ export function StaticTextFields<M extends StyleMaterial>(props: {
       <Group title="字体与透明" className="lead-in-appearance-group">
         <AppearanceRow label="字体">
           <FontPicker
-            label={props.countdown ? '前奏字体' : '字体名称'}
+            label={props.countdown ? '前奏倒计时字体' : '字体名称'}
             className="font-family"
             value={t.fontFamilyName}
             placeholder="默认字体"
@@ -264,7 +264,7 @@ export function StaticTextFields<M extends StyleMaterial>(props: {
           </details>}
       </Group>
 
-      <Group title={props.countdown ? '未到（待唱状态）' : '文字外观'} className="lead-in-appearance-group">
+      <Group title={props.countdown ? '待唱' : '文字外观'} className="lead-in-appearance-group">
         {staticPaint(current.pending.fill)
           ? <MaterialRow label={prefix + '填充'} material={current.pending.fill} disabled={locked} onChange={(fill) => commitPending({ fill })} />
           : <Note>填充使用包材质或表达式，此处无法直接修改。</Note>}

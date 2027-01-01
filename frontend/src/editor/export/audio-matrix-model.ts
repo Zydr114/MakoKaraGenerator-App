@@ -8,8 +8,8 @@ export interface AudioRecipeMeta {
 }
 
 export const RECIPES: readonly AudioRecipeMeta[] = [
-  { value: 'original', label: '原唱', description: 'OnVocal · 原曲人声与伴奏' },
-  { value: 'backing', label: '留和声伴奏', description: 'OffVocal · 伴奏 + 和声' },
+  { value: 'original', label: '原唱', description: '原曲人声与伴奏' },
+  { value: 'backing', label: '留和声伴奏', description: '伴奏 + 和声' },
   { value: 'instrumental', label: '纯伴奏', description: '仅伴奏（无和声）' },
   { value: 'guide', label: '弱导唱', description: '伴奏 + 和声 + 小声主唱' },
 ];
@@ -27,7 +27,7 @@ export interface AudioPreset {
 export const AUDIO_PRESETS: readonly AudioPreset[] = [
   {
     id: 'onOffVocal',
-    label: 'OnVocal + OffVocal（保留和声）',
+    label: '原唱 + 留和声伴奏',
     hint: '原唱 + 留和声伴奏（共 2 条）',
     tracks: [
       { recipe: 'original', semitones: 0 },
@@ -36,7 +36,7 @@ export const AUDIO_PRESETS: readonly AudioPreset[] = [
   },
   {
     id: 'onOffVocalPitched',
-    label: 'OnVocal + OffVocal ±3 Key',
+    label: '原唱 + 留和声伴奏（±3 半音）',
     hint: '原唱 -3/+3 + 留和声伴奏 -3/+3（共 4 条）',
     tracks: [
       { recipe: 'original', semitones: -3 },

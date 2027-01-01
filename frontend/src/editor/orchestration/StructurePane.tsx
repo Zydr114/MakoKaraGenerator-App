@@ -532,10 +532,10 @@ export function AssignmentSection(props: {
       </header>
       <div className="kv">
         {!picture && props.branches.length === 1 && branch ? (
-          <span className="assign-source" title="歌词来源">{branch.name || branch.id}</span>
+          <span className="assign-source" title="歌词轨">{branch.name || branch.id}</span>
         ) : (
           <Select
-            label={picture ? '来源' : '歌词来源'}
+            label="歌词轨"
             labelPlacement="side"
             size="sm"
             value={view.branchId}

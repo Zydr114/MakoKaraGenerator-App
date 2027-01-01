@@ -1056,7 +1056,7 @@ function Inspector(props: {
     <PictureInspector target={targetsSignature(targets)} header={scope}>
       <div className="insp picture-appearance">
         {picture.position && <div className="picture-layout">{picture.position}</div>}
-        {multipleBranches && <div className="picture-style-notice">选中了多个歌词来源。要应用布局，请只选择同一来源的句子。</div>}
+        {multipleBranches && <div className="picture-style-notice">选中了多个歌词轨。要应用布局，请只选择同一歌词轨的句子。</div>}
         {!onlyLine && !multipleBranches && !node && layout}
         {assignments}
         {node && layout}

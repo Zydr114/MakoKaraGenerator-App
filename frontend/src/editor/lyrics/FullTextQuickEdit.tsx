@@ -206,7 +206,7 @@ export function FullTextQuickEdit(props: QuickProps) {
       const results = res.editResults ?? [res];
       const kept = results.reduce((n, r) => n + (r.feedback?.preservedTokenCount ?? 0), 0);
       const reset = results.reduce((n, r) => n + (r.feedback?.resetTokenCount ?? 0), 0);
-      toast(`已保存 ${drafts.size} 个分支到工程，保留 ${kept} 个词元，重置 ${reset} 个`,
+      toast(`已保存 ${drafts.size} 条歌词轨到工程，保留 ${kept} 个文本单元，重置 ${reset} 个`,
         res.changed && res.canUndo ? undoAction(session, res.projectRevision) : undefined);
       return res.projectRevision;
     } finally {

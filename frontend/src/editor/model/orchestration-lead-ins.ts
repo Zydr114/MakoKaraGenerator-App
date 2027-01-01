@@ -42,7 +42,7 @@ interface LineLike {
 
 // ── 前奏（§14.2～§14.4） ──
 
-export const LEAD_IN_UNSUPPORTED = '前奏提示只支持独立计时、逐字（卡拉 OK）动画的歌词来源；翻译这类跟随主歌词的来源不能加前奏。';
+export const LEAD_IN_UNSUPPORTED = '前奏提示只支持独立计时、逐字（卡拉 OK）动画的歌词轨；翻译这类跟随主歌词的歌词轨不能添加前奏倒计时。';
 
 /** 前奏只支持独立计时且实际采用逐字动画的来源。 */
 export function leadInEditBlock(branch: { timingMode: LyricBranchTimingMode; role: LyricBranchRole } | undefined, program: OrchestrationProgram): string | undefined {
@@ -104,7 +104,7 @@ export const originText = (origin: string): string => ORIGIN_TEXT[origin] ?? ori
 
 /** 前奏命令失败的原因。 */
 const LEAD_IN_FAILURE_TEXT: Record<string, string> = {
-  SourceMissing: '歌词来源已失效。',
+  SourceMissing: '歌词轨已失效。',
   UnsupportedSource: LEAD_IN_UNSUPPORTED,
   IdentityConflict: '前奏编号重复，请重试。',
   TargetStale: '这个前奏或目标句已经不在了，请重新选择。',

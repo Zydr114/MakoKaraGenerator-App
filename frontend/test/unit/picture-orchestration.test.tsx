@@ -218,12 +218,12 @@ describe('画面页复用编排', () => {
     expect(selected.textContent).toContain('样式来源');
     expect(selected.textContent).not.toContain('在“外观”');
     expect(selected.querySelector('.lead-in-style')).toBeNull();
-    await act(async () => page.button('查看默认前奏样式').click());
+    await act(async () => page.button('查看默认前奏倒计时样式').click());
     expect(page.options.onSelectLeadInStyle).toHaveBeenCalledOnce();
     await act(async () => page.store.selectLeadInStyle());
     await act(async () => page.host.querySelector<HTMLElement>('.assign-panels .seg-btn')!.click());
     expect(page.host.querySelector('.clip-list')).toBeTruthy();
-    expect(page.host.querySelector('.lead-in-inspector .ihead')?.textContent).toContain('默认前奏样式');
+    expect(page.host.querySelector('.lead-in-inspector .ihead')?.textContent).toContain('默认前奏倒计时样式');
     expect(page.parts.canvasProps.leadIn).toBeUndefined();
     const inspector = page.host.querySelector('.lead-in-inspector')!;
     expect(inspector.querySelector('.lead-in-presets')).toBeTruthy();
@@ -231,7 +231,7 @@ describe('画面页复用编排', () => {
     const groups = [...inspector.querySelectorAll<HTMLDetailsElement>('.lead-in-style > details')];
     expect(groups.every(group => !group.open)).toBe(true);
     expect(groups.map(group => group.querySelector('summary')?.textContent)).toEqual([
-      '定位与留存行首内联', '图形与尺寸音量柱', '倒计时动画闪烁后逐个点亮', '外观与特效联动继承歌词外观',
+      '定位与留存行首内联', '图形与尺寸音量柱', '前奏倒计时动画闪烁后逐个点亮', '外观与特效联动继承歌词外观',
     ]);
     expect(groups[2]?.textContent).toContain('时序微调');
   });

@@ -246,7 +246,7 @@ function StaticPreviewPanel(props: PanelProps) {
         {props.overlay?.(props.pausedFrameUs === undefined || (loaded === view.frameUrl && view.status === 'ready') ? shown : undefined)}
       </PreviewStage>
       <PreviewNotice
-        error={!available ? '后端没有开放预览（未配置渲染 Worker）。' : view.status === 'error' ? view.error : undefined}
+        error={!available ? '后端没有开放预览（未配置渲染引擎）。' : view.status === 'error' ? view.error : undefined}
         measurementError={props.measurementError} onRetryMeasurement={props.onRetryMeasurement}
         onRetry={view.status === 'error' && view.deviceBlocked ? () => controller?.retry() : undefined}
       />

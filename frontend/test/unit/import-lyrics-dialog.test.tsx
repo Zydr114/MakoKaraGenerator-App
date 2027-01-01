@@ -233,7 +233,7 @@ describe('导入歌词文件', () => {
     expect(document.querySelector('.filebox-error button')?.textContent).toBe('暂不添加');
     await act(async () => document.querySelector<HTMLButtonElement>('.filebox-error button')!.click());
     await next();
-    expect(field('拆分歌词元素').querySelector('.select-value')?.textContent).toContain('混合（推荐）');
+    expect(field('拆分文本单元').querySelector('.select-value')?.textContent).toContain('混合（推荐）');
     expect(document.querySelector('.switch')?.textContent).toContain('按已有时段');
     await act(async () => document.querySelector<HTMLButtonElement>('.switch-btn')!.click());
     expect(document.querySelector('.switch-btn')?.hasAttribute('data-selected')).toBe(true);

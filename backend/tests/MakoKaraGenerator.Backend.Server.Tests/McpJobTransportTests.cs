@@ -8,6 +8,32 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 
 public sealed partial class McpTransportTests
 {
+    [Fact]
+    public async Task McpJobAdmissionRechecksAuthorityAfterPreparationAndRetainsRejections()
+    {
+        await using var f = await Fixture.Create(exportFixture: true, analysisFixture: true);
+        string owner = f.Client.ClientId, project = f.Project.ProjectSessionId;
+        int checks = 0;
+        bool Revoked() { ++checks; return false; }
+        var analysis = await f.Projects.StartAnalysisAsync(owner, project, new("0", f.Metadata()), canRegister: Revoked);
+        var export = await f.Projects.StartExportAsync(owner, project,
+            new("0", IncludeAudio: false, Metadata: f.Metadata()), canRegister: Revoked);
+        ValidationJobRequest request = new("0", 1, f.Metadata());
+        var validation = await f.Projects.StartValidationAsync(owner, project, request, canRegister: Revoked);
+        var replay = await f.Projects.StartValidationAsync(owner, project, request, canRegister: () => true);
+        foreach (var attempt in new[] { analysis, export, validation, replay })
+            Assert.Equal(BackendErrorCode.ReadOnlySession, attempt.Error?.Code);
+        Assert.Equal(3, checks);
+        Assert.Equal(0, f.Analyzer.Calls + f.Validation.Calls + f.Exporter.Calls);
+        var state = await f.Http.GetFromJsonAsync<ClientStateResponse>($"/api/v1/clients/{owner}/state", Json);
+        Assert.Empty(state!.Jobs ?? []);
+
+        f.Validation.Release.TrySetResult();
+        var next = await f.Projects.StartValidationAsync(owner, project, request with { Metadata = f.Metadata() }, canRegister: () => true);
+        Assert.True(next.Accepted);
+        await WaitUntil(() => f.Projects.ReadJob(owner, next.Response!.JobId).Response!.State == "succeeded");
+    }
+
     private static async Task<(string Binding, string Round)> BeginJobRound(McpClient agent)
     {
         string bindingId = Data(await agent.CallToolAsync("mako_attach")).GetProperty("bindingId").GetString()!;

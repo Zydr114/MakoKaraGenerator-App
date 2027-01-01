@@ -53,11 +53,15 @@ public sealed partial class ProjectSessionRegistry
 
     public Task<BackendOperationResult<JobResponse>> StartValidationAsync(string clientId, string sessionId,
         ValidationJobRequest request, CancellationToken cancellationToken = default) =>
+        StartValidationAsync(clientId, sessionId, request, null, cancellationToken);
+
+    public Task<BackendOperationResult<JobResponse>> StartValidationAsync(string clientId, string sessionId,
+        ValidationJobRequest request, Func<bool>? canRegister, CancellationToken cancellationToken = default) =>
         Receipts.ExecuteAsync(clientId, request.Metadata, "POST /api/v1/project-sessions/" + sessionId + "/validation-jobs",
-            request with { Metadata = null }, () => StartValidationCoreAsync(clientId, sessionId, request, cancellationToken), cancellationToken);
+            request with { Metadata = null }, () => StartValidationCoreAsync(clientId, sessionId, request, canRegister, cancellationToken), cancellationToken);
 
     private async Task<BackendOperationResult<JobResponse>> StartValidationCoreAsync(string clientId, string sessionId,
-        ValidationJobRequest request, CancellationToken cancellationToken)
+        ValidationJobRequest request, Func<bool>? canRegister, CancellationToken cancellationToken)
     {
         if (request.RenderBackend is not (null or "cpu" or "gpu"))
             return BackendOperationResult<JobResponse>.Rejected(InvalidRenderBackend());
@@ -71,7 +75,7 @@ public sealed partial class ProjectSessionRegistry
         if (executor is WorkerBackendValidationExecutor workerExecutor)
             await workerExecutor.ProbeCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
         if (executor is IBackendRuntimeValidationExecutor { RuntimeValidationAvailable: true } runtimeExecutor)
-            return await StartRuntimeValidationCoreAsync(clientId, session, request, runtimeExecutor, executor).ConfigureAwait(false);
+            return await StartRuntimeValidationCoreAsync(clientId, session, request, runtimeExecutor, executor, canRegister).ConfigureAwait(false);
         IDisposable? audio = null;
         BackendTaskScheduler.Reservation? reservation = null;
         await session.Writer.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -105,7 +109,7 @@ public sealed partial class ProjectSessionRegistry
             ValidationWork work = new(snapshot, profile, request.FramesPerOutput, audio, reservation, executor);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "validation", sessionId,
                 job => RunValidationAsync(work, job), input: input, failureMapper: ValidationFailure,
-                cancelOnShutdown: true, deferRunning: true);
+                cancelOnShutdown: true, deferRunning: true, canRegister: canRegister);
             if (accepted.Accepted) { audio = null; reservation = null; }
             return accepted;
         }
@@ -124,7 +128,8 @@ public sealed partial class ProjectSessionRegistry
     }
 
     private async Task<BackendOperationResult<JobResponse>> StartRuntimeValidationCoreAsync(string clientId, ProjectSession session,
-        ValidationJobRequest request, IBackendRuntimeValidationExecutor runtimeExecutor, IBackendValidationExecutor executor)
+        ValidationJobRequest request, IBackendRuntimeValidationExecutor runtimeExecutor, IBackendValidationExecutor executor,
+        Func<bool>? canRegister)
     {
         BackendProjectRuntimeInputLease? lease = null;
         BackendPreparedProjectRuntimeInput? prepared = null;
@@ -180,7 +185,7 @@ public sealed partial class ProjectSessionRegistry
                 runtimeInput: prepared, runtimeExecutor: runtimeExecutor) { RuntimeInputLease = asyncLease };
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "validation", session.ProjectSessionId,
                 job => RunValidationAsync(work, job), input: input, failureMapper: ValidationFailure,
-                cancelOnShutdown: true, deferRunning: true);
+                cancelOnShutdown: true, deferRunning: true, canRegister: canRegister);
             if (accepted.Accepted) { lease = null; audio = null; reservation = null; prepared = null; }
             return accepted;
         }

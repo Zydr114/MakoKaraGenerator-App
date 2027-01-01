@@ -8,12 +8,17 @@ namespace MakoKaraGenerator.Backend.Server;
 
 internal sealed partial class MakoTools
 {
-    private async Task<bool> ApprovedDeliveryAsync(McpGrant grant, string expectedRevision)
+    private async Task<bool> ApprovedDeliveryAsync(McpGrant grant, string expectedRevision) =>
+        await ApprovedJournalAsync(grant, expectedRevision).ConfigureAwait(false) is not null;
+
+    private static bool Approved(ReviewJournal journal, string revision) =>
+        journal.ForAgent() is { State: "approved" } review && !ReviewJournal.NeedsReconcile(review, revision);
+
+    private async Task<ReviewJournal?> ApprovedJournalAsync(McpGrant grant, string expectedRevision)
     {
-        if (!grant.AllowEdit || grant.Round is not null) return false;
+        if (!grant.AllowEdit || grant.Round is not null) return null;
         var session = await reviews.OpenAsync(grant.Owner, grant.Project).ConfigureAwait(false);
-        return session?.Revision == expectedRevision && session.Journal.ForAgent() is { State: "approved" } review
-            && !ReviewJournal.NeedsReconcile(review, expectedRevision);
+        return session?.Revision == expectedRevision && Approved(session.Journal, expectedRevision) ? session.Journal : null;
     }
 
     [McpServerTool(Name = "mako_job_start", Destructive = true, Idempotent = true, OpenWorld = false)]
@@ -39,11 +44,13 @@ internal sealed partial class MakoTools
         {
             // Only a real receipt can be replayed after the round ends. The registry checks
             // the full payload and original deadline before returning the original acceptance.
+            ReviewJournal? approved = null;
             if (!retry || !grant.StartedJobRequests.Contains(operationId))
             {
                 if (roundId is null)
                 {
-                    if (kind == "analysis" || !await ApprovedDeliveryAsync(grant, expectedRevision).ConfigureAwait(false))
+                    approved = await ApprovedJournalAsync(grant, expectedRevision).ConfigureAwait(false);
+                    if (kind == "analysis" || approved is null)
                         return Failure(new(BackendErrorCode.SessionConflict, "请提供制作轮次，或确认当前工程版本已批准交付。"));
                 }
                 else if (grant.Round is not { } round || round.RoundId != roundId)
@@ -51,7 +58,8 @@ internal sealed partial class MakoTools
                 else if (expectedRevision != round.HeadRevision)
                     return Failure(new(BackendErrorCode.RevisionConflict, "请核对当前修订。"));
             }
-            if (!canWrite()) return Failure(new(BackendErrorCode.ReadOnlySession, "用户已暂停或撤销写入。"));
+            bool CanRegister() => canWrite() && (approved is null || Approved(approved, expectedRevision));
+            if (!CanRegister()) return Failure(new(BackendErrorCode.ReadOnlySession, "用户已暂停或撤销写入。"));
             if (kind == "save" && !grant.AllowSave)
                 return Failure(new(BackendErrorCode.ResourceUnauthorized, "用户未授权保存工程。"));
 
@@ -60,13 +68,15 @@ internal sealed partial class MakoTools
             var started = await (kind switch
             {
                 "save" => projects.StartDelegatedSaveAsync(grant.Owner, grant.Project,
-                    new(expectedRevision, Metadata: metadata), grant.SaveTarget!, canWrite),
-                "analysis" => projects.StartAnalysisAsync(grant.Owner, grant.Project, new(expectedRevision, metadata)),
+                    new(expectedRevision, Metadata: metadata), grant.SaveTarget!, CanRegister),
+                "analysis" => projects.StartAnalysisAsync(grant.Owner, grant.Project,
+                    new(expectedRevision, metadata), canRegister: CanRegister),
                 "validation" => projects.StartValidationAsync(grant.Owner, grant.Project,
-                    new(expectedRevision, framesPerOutput ?? 3, metadata, renderBackend)),
+                    new(expectedRevision, framesPerOutput ?? 3, metadata, renderBackend), canRegister: CanRegister),
                 _ => projects.StartExportAsync(grant.Owner, grant.Project,
                     new(expectedRevision, format ?? "opaqueMp4", includeAudio ?? true, metadata, quality ?? "standard",
-                        renderBackend, videoEncoder, audioMatrix, verificationMode, motionBlur, encodingOptions)),
+                        renderBackend, videoEncoder, audioMatrix, verificationMode, motionBlur, encodingOptions),
+                    canRegister: CanRegister),
             }).ConfigureAwait(false);
             if (started.Error is { } error) return Failure(error);
             var job = started.Response!;

@@ -110,11 +110,15 @@ public sealed partial class ProjectSessionRegistry
 
     public Task<BackendOperationResult<JobResponse>> StartExportAsync(string clientId, string sessionId,
         ExportJobRequest request, CancellationToken cancellationToken = default) =>
+        StartExportAsync(clientId, sessionId, request, null, cancellationToken);
+
+    public Task<BackendOperationResult<JobResponse>> StartExportAsync(string clientId, string sessionId,
+        ExportJobRequest request, Func<bool>? canRegister, CancellationToken cancellationToken = default) =>
         Receipts.ExecuteAsync(clientId, request.Metadata, "POST /api/v1/project-sessions/" + sessionId + "/export-jobs",
-            request with { Metadata = null }, () => StartExportCoreAsync(clientId, sessionId, request, cancellationToken), cancellationToken);
+            request with { Metadata = null }, () => StartExportCoreAsync(clientId, sessionId, request, canRegister, cancellationToken), cancellationToken);
 
     private async Task<BackendOperationResult<JobResponse>> StartExportCoreAsync(string clientId, string sessionId,
-        ExportJobRequest request, CancellationToken cancellationToken)
+        ExportJobRequest request, Func<bool>? canRegister, CancellationToken cancellationToken)
     {
         if (request.RenderBackend is not (null or "cpu" or "gpu"))
             return BackendOperationResult<JobResponse>.Rejected(InvalidRenderBackend());
@@ -166,7 +170,7 @@ public sealed partial class ProjectSessionRegistry
         }
         finally { session.Writer.Release(); }
         if (runtimeRequired && _exportSourceProfiles.Contains(ProjectRuntimeInputCodec.Profile, StringComparer.Ordinal))
-            return await StartRuntimeExportCoreAsync(clientId, session, request, executor, motion).ConfigureAwait(false);
+            return await StartRuntimeExportCoreAsync(clientId, session, request, executor, motion, canRegister).ConfigureAwait(false);
         if (runtimeRequired)
             return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "实际导出Worker未提供固定媒体运行输入能力。");
         IDisposable? audioPin = null; BackendTaskScheduler.Reservation? slot = null; BackendJobArtifactStore.Reservation? disk = null;
@@ -219,7 +223,7 @@ public sealed partial class ProjectSessionRegistry
             ExportWork work = new(snapshot, request.Format, request.IncludeAudio, clientId, capturedAudio, audioPin, slot, disk, executor,
                 verificationMode: request.VerificationMode);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "export", sessionId, job => RunExportAsync(work, job),
-                input: input, failureMapper: ExportFailure, cancelOnShutdown: true, deferRunning: true,
+                input: input, failureMapper: ExportFailure, cancelOnShutdown: true, deferRunning: true, canRegister: canRegister,
                 exportInput: new(request.Format, request.IncludeAudio, audioReference,
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
@@ -259,7 +263,7 @@ public sealed partial class ProjectSessionRegistry
         motion is null ? project : CompositionEditor.SetMotionBlur(project, motion);
 
     private async Task<BackendOperationResult<JobResponse>> StartRuntimeExportCoreAsync(string clientId, ProjectSession session,
-        ExportJobRequest request, IBackendExportExecutor executor, MotionBlurSettings? motion)
+        ExportJobRequest request, IBackendExportExecutor executor, MotionBlurSettings? motion, Func<bool>? canRegister)
     {
         BackendProjectRuntimeInputLease? inputLease = null;
         IDisposable? audioPin = null;
@@ -327,7 +331,8 @@ public sealed partial class ProjectSessionRegistry
                 audioPin, slot, disk, executor, runtimeInputLease: inputLease, audioGrant: grant, quality: request.Quality,
                 videoEncoder: request.VideoEncoder, audioMatrix: request.AudioMatrix, verificationMode: request.VerificationMode, encodingOptions: request.EncodingOptions);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "export", session.ProjectSessionId,
-                job => RunExportAsync(work, job), input: input, failureMapper: ExportFailure, cancelOnShutdown: true, deferRunning: true,
+                job => RunExportAsync(work, job), input: input, failureMapper: ExportFailure, cancelOnShutdown: true,
+                deferRunning: true, canRegister: canRegister,
                 exportInput: new(request.Format, request.IncludeAudio, audioReference,
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,

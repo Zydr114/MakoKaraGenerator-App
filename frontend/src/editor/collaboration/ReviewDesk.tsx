@@ -9,7 +9,7 @@ import { GrantList } from './GrantList';
 import type { McpGrantStore } from './mcp-grants';
 import { ReviewNotes } from './ReviewNotes';
 import { ReviewPlayer, type PlayerHandle } from './ReviewPlayer';
-import { invalidReview, reviewContent, ReviewStore, type Decision, type ReviewContent } from './review-store';
+import { alignmentTarget, invalidReview, reviewContent, ReviewStore, type Decision, type ReviewContent } from './review-store';
 
 const states = { rendering: '生成中', failed: '生成失败', pending: '待审', submitted: '已提交', approved: '已批准' };
 const decisions = { submit: '提交修改意见', approve: '批准本轮', align: '确认版本对齐', reopen: '重新打开' };
@@ -32,6 +32,7 @@ export function ReviewDesk({ session, grants }: { session: EditorSession; grants
   const [selected, select] = useState<string>();
   const rounds = state.data?.rounds ?? [];
   const round = rounds.find(r => r.roundId === selected) ?? rounds[0];
+  const previous = round?.state === 'failed' && round === rounds[0] ? alignmentTarget(rounds) : undefined;
   useEffect(() => store.watch(), [store]);
   useEffect(() => {
     if (round && !selected) select(round.roundId);
@@ -71,6 +72,13 @@ export function ReviewDesk({ session, grants }: { session: EditorSession; grants
       </div> : !round.film ? <div className="review-placeholder">
         <h3>第 {rounds.length - rounds.indexOf(round)} 轮 · {states[round.state]}</h3>
         <p>{round.error || round.summary}</p>
+        {previous && <>
+          <p>本轮未生成成片，上一轮已提交的意见仍可使用。</p>
+          <Button variant="tonal" onPress={() => select(previous.roundId)}>
+            {(previous.alignedRevision ?? previous.projectRevision) === summary.projectRevision
+              ? '查看上一轮意见' : '查看上一轮并核对版本'}
+          </Button>
+        </>}
       </div> : <ReviewPanel key={round.roundId + '/' + round.film.artifactId}
         session={session} round={round} store={store} number={rounds.length - rounds.indexOf(round)} />}
     </div>
@@ -87,6 +95,7 @@ function ReviewPanel({ session, round, store, number }: {
   const [ready, setReady] = useState(false);
   const film = round.film!;
   const latest = state.data?.rounds[0]?.roundId === round.roundId;
+  const canAlign = alignmentTarget(state.data?.rounds)?.roundId === round.roundId;
   const draft = state.drafts.get(round.roundId);
   const conflict = draft && (draft.base !== round.reviewRevision || !latest || round.state !== 'pending');
   const content = draft ?? reviewContent(round);
@@ -112,7 +121,8 @@ function ReviewPanel({ session, round, store, number }: {
       submit: '提交后 Agent 可读取已保存的意见，本轮意见将锁定。请在对话中通知 Agent 继续。',
       approve: (changeCount ? '仍有 ' + changeCount + ' 条需修改的批注。批准表示明确豁免这些修改要求。' : '') +
         '本次批准只针对第 ' + number + ' 轮成片 R' + round.projectRevision + '。',
-      align: '已核对成片与当前工程的差异。允许 Agent 以工程修订 ' + current + ' 为下一轮起点，保留现有修改。',
+      align: '已核对成片与当前工程的差异。允许 Agent 以工程修订 ' + current + ' 为下一轮起点，保留现有修改。' +
+        (latest ? '' : '确认后将移除后续未生成成片的失败记录。'),
       reopen: '本轮将回到已提交意见状态。确认以当前工程修订 ' + current + ' 为下一轮起点。',
     }[action];
     if (await confirmAction({ headline: decisions[action] + '？', description, confirmText: decisions[action],
@@ -171,7 +181,7 @@ function ReviewPanel({ session, round, store, number }: {
               <Button variant="outlined" isDisabled={disabled} onPress={() => void decide('approve')}>批准本轮</Button>
             </div>
           </>}
-          {latest && round.state === 'submitted' && (needsAlignment ? <>
+          {canAlign && (needsAlignment ? <>
             <p>请核对本轮成片与工程 R{current} 的差异，确认下一轮从当前修订开始。</p>
             <Button variant="filled" isDisabled={disabled} onPress={() => void decide('align')}>确认版本对齐</Button>
           </> : <p>意见已提交。请在对话中告诉 Agent 已完成审片，可以从 R{current} 继续。</p>)}

@@ -12,6 +12,12 @@ interface ReviewState {
 }
 export type Decision = Exclude<ReviewChangeRequest['action'], 'draft'>;
 
+/** 与宿主一致，只能越过开头连续的失败记录。正在生成或已有新成片时，禁止对齐更早的意见。 */
+export function alignmentTarget(rounds: readonly ReviewRoundDto[] = []): ReviewRoundDto | undefined {
+  const current = rounds.find(round => round.state !== 'failed');
+  return current?.state === 'submitted' && current.film ? current : undefined;
+}
+
 export function reviewContent(round: ReviewRoundDto): ReviewContent {
   return { notes: round.notes, feedback: round.feedback ?? '' };
 }
@@ -106,10 +112,11 @@ export class ReviewStore {
 
   async decide(round: ReviewRoundDto, action: Decision, expectedRevision: Revision) {
     const state = this.state$.get();
-    const current = state.data?.rounds[0];
+    const current = action === 'align' ? alignmentTarget(state.data?.rounds) : state.data?.rounds[0];
+    const requiredState = action === 'align' ? 'submitted' : action === 'reopen' ? 'approved' : 'pending';
     if (state.writing || state.drafts.has(round.roundId) || !current || current.roundId !== round.roundId ||
-        current.reviewRevision !== round.reviewRevision || current.film?.artifactId !== round.film?.artifactId ||
-        current.state !== round.state) {
+        current.reviewRevision !== round.reviewRevision || !current.film || current.film.artifactId !== round.film?.artifactId ||
+        current.state !== round.state || current.state !== requiredState) {
       this.state$.set({ ...state, writeError: '审片状态已变化，请确认最新版本后重试。' });
       return;
     }

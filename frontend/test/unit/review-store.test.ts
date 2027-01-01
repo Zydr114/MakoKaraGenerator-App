@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sha256Hex, type BinaryResult, type MakoClient } from '../../src/client';
 import { micros, revision, type CollaborationResponse, type ReviewFilmDto, type ReviewRoundDto } from '../../src/protocol';
 import { readReviewMedia } from '../../src/editor/collaboration/review-media';
-import { invalidReview, reviewContent, ReviewStore } from '../../src/editor/collaboration/review-store';
+import { alignmentTarget, invalidReview, reviewContent, ReviewStore } from '../../src/editor/collaboration/review-store';
 
 const film: ReviewFilmDto = {
   artifactId: 'film', width: 640, height: 360, fpsNumerator: 30, fpsDenominator: 1, frameCount: 3,
@@ -82,6 +82,34 @@ it('新轮次出现时旧批注不可写入，历史审批不能移到新成片�
   await store.decide(round, 'approve', revision('8'));
   expect(change).not.toHaveBeenCalled();
   expect(store.state$.get().drafts.size).toBe(0);
+});
+
+it('新轮送审失败后可以对齐最新已提交成片，按回执移除连续的失败记录', async () => {
+  const prior = snapshot({ state: 'submitted', feedback: '修改布局' });
+  const submitted = prior.rounds[0]!;
+  const failed: ReviewRoundDto = {
+    roundId: 'failed', state: 'failed', summary: '未生成', createdAtUtc: new Date(0).toISOString(),
+    notes: [], replies: [], projectRevision: revision('8'), reviewRevision: revision('1'),
+  };
+  prior.rounds.unshift({ ...failed, roundId: 'retry' }, failed);
+  read.mockResolvedValueOnce(prior);
+  await store.refresh();
+  expect(alignmentTarget(store.state$.get().data?.rounds)).toBe(submitted);
+  change.mockResolvedValueOnce(snapshot({ ...submitted, alignedRevision: revision('9'), reviewRevision: revision('2') }));
+  await store.decide(submitted, 'align', revision('9'));
+  expect(change).toHaveBeenCalledWith('p', { roundId: 'r', expectedReviewRevision: '1', action: 'align', expectedRevision: '9' });
+  expect(store.state$.get().data?.rounds).toMatchObject([{ roundId: 'r', alignedRevision: '9', feedback: '修改布局' }]);
+});
+
+it.each(['rendering', 'pending', 'approved', 'submitted'] as const)('新轮为 %s 时，禁止越过该轮对齐历史意见', async state => {
+  const history = snapshot({ state: 'submitted' });
+  const old = history.rounds[0]!;
+  history.rounds.unshift({ ...round, roundId: 'new', state });
+  read.mockResolvedValueOnce(history);
+  await store.refresh();
+  expect(alignmentTarget(history.rounds)?.roundId).toBe(state === 'submitted' ? 'new' : undefined);
+  await store.decide(old, 'align', revision('9'));
+  expect(change).not.toHaveBeenCalled();
 });
 
 it.each(['submit', 'approve', 'align', 'reopen'] as const)('人类操作 %s 固定轮次和审片修订，只有版本对齐和重开携带当前工程修订', async action => {

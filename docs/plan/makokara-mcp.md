@@ -2,18 +2,20 @@
 
 > 本文保留完整目标设计。原调研基线为 App `17330c02`、HTTP 合同 1.87.0、DevKit `fe3c805`。[调研与复现实验](makokara-mcp-research.md)记录了已验证的编辑、编译和导出路径。
 
-## 首轮实施进度
+## 当前实施进度
 
-当前开发分支采用 HTTP 合同 1.89.0、工程 Schema 43 和 C# SDK 2.5.0。已提供 [同机接入和使用指南](../makokara-mcp.md)，下面的工具规划还包括后续能力。执行时以运行实例返回的 `tools/list` 和 `mako_describe` 为准。
+当前开发分支采用 HTTP 合同 1.90.0、工程 Schema 43 和 C# SDK 2.5.0。已提供 [同机接入和使用指南](../makokara-mcp.md)，下面的工具规划还包括后续能力。执行时以运行实例返回的 `tools/list` 和 `mako_describe` 为准。
 
 | 阶段 | 已落地 | 待完成或验证 |
 | --- | --- | --- |
-| P0 | 同端口独立授权、绑定、只读查询、失效和撤权 | 继续覆盖不同 Agent 宿主的客户端配置 |
+| P0 | 显式开启本机免令牌访问、复制 Pi 提示词、兼容令牌、绑定与撤权 | 继续覆盖不同 Agent 宿主的客户端配置 |
 | P1 | 工程内 99 项具名编辑、暂停接管、原子批次、轮前恢复点、协作入口和最新修改来源 | 恢复点清理界面与更细的操作记录 |
 | D1 | 以旧仓库 `4d697c8` 为迁移来源，主仓库 [devkit/](../../devkit/README.md) 维护 CLI、两份 Skill、安装脚本和独立工作流 | Windows 实机验证及独立制品的正式发布 |
-| P2–P4 | 后续工作 | 优先固定审片版本并完成画面批注回传，再开放包和模板制作等能力 |
+| P2 | 独立协作页、验证后固定成片、帧和区域批注、私有草稿、意见提交、批准、回复、多轮对齐 | 长片取帧速度、历史容量管理和跨另存路径的关联 |
+| P3 | 用独立 CLI 严格打包、分片上传、检查与编译、full 模板创建和备份替换、候选预演、应用和更新、验证与同帧对照 | 继续覆盖不同设备、包类型及复杂模板 |
+| P4 | 后续工作 | 纯 MCP 起草源码、区间标记、并排对比、其余等权功能和稳定连接入口 |
 
-P1 的 `mako_round_end` 只结束当前编辑轮。后续的 `mako_round_publish` 负责固定成片和提交审片。当前用户可直接在原有预览中检查修改，通过暂停写入接管工程。
+当前提供 21 个 MCP 工具。仅编辑工程时提供 99 项命令，额外允许效果包与模板库后为 101 项。`mako_round_end` 只结束编辑，`mako_round_publish` 停止写入并生成固定成片。用户的提交与批准只走 GUI 身份。下文保留长期目标，涉及连接方式、权限范围、路由及工具名称的差异以[当前指南](../makokara-mcp.md)和[冻结合同](../../backend/web/api-contract.md)为准。
 
 **原方案的两项验证目标**。一是让同机 Agent 在授权后读到 GUI 里尚未保存的一句歌词，并安全地改一次位置。二是把该版本导出、圈选并交回 Agent。两步分别验证最容易出错的工程归属和审片版本。现有 HTTP 已经跑通效果包与模板链路，工具链回迁可以并行。
 
@@ -82,17 +84,17 @@ flowchart LR
 
 采用 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog) 和 [官方 C# SDK 2.x](https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.0.0)，在技术验证阶段锁定通过测试的补丁版本。通过 [ModelContextProtocol.AspNetCore](https://csharp.sdk.modelcontextprotocol.io/v2/concepts/transports/transports.html) 在现有 Kestrel 上注册无状态 Streamable HTTP。测试新版 `server/discover`、按请求携带的版本和方法头，同时验证目标客户端仍使用的 2025-11-25 初始化流程。不要把 `Mcp-Session-Id`、TCP 连接或一次 `tools/list` 当成协作会话。
 
-1. **开启**。默认关闭。用户在「设置 → Agent 连接」选当前工程、授权范围、可选工作目录和有效期。GUI 通过已有 client 认证创建授权，显示当前实例的 `http://127.0.0.1:<实际端口>/mcp` 和配置方式。多实例按实例名和工程名选择，不扫描端口或默认取最后打开的工程。
-2. **凭证**。同机首版为支持预配置 Bearer 的客户端提供每次授权独立、可撤销、有时限的随机凭证。用户通过客户端的秘密存储或环境变量配置，服务端只保留校验摘要。复制普通配置时仅含 URL 和密钥引用。凭证不进入对话、工具参数、URL、日志、工程或浏览器持久存储。不得复用 bootstrap、GUI access 或 resume token。
-3. **附着**。凭证只能进入 `/mcp`。首次 `mako_attach` 对应一次 GUI 确认的绑定，返回非秘密 `bindingId`、工程摘要、能力和授权截止时间。后续请求同时核验凭证和绑定。连接设置在未附着时仍可打开，只有有效绑定才显示协作工作区。授权已创建、探测端点和列工具均不点亮入口。
-4. **在线语义**。显示「已连接 · 最近活动时间」和授权截止时间。短请求结束、Agent 在本地编译、用户长时间看成片都不等于退出。显式断开、到期、撤权、owner 租约失效、关工程或重启都会使绑定失效。GUI 保留未提交批注，退出协作页并隐藏入口。重新授权后从原轮次恢复，不能凭旧 ID 续写。
+1. **开启**。在「设置 → Agent 连接」明确选择当前工程和权限后开启本机 MCP。每个运行实例只允许一个免令牌授权。复制 Pi 连接提示词可得到该实例的 `http://127.0.0.1:<实际端口>/mcp` 与接入指引。禁止扫描其他端口。
+2. **重连**。同机原生客户端可按该授权连接，不需要令牌或定时刷新。开启期间，同机其他原生程序也可获得选定权限。需要区分客户端时，关闭免令牌入口后可改为签发独立的 4 小时兼容令牌。凭证只进入客户端秘密存储，不能进入对话、工具参数、URL 或日志。
+3. **附着**。首次 `mako_attach` 绑定授权，返回非秘密 `bindingId`、工程摘要、能力和审片状态。连接设置在未附着时仍可打开，只有有效绑定才显示协作工作区。授权已创建、探测端点和列工具均不点亮入口。
+4. **在线语义**。短请求结束、Agent 在本地编译、用户长时间看成片都不等于退出。显式断开、兼容令牌到期、撤权、GUI 租约失效、关工程或重启均使绑定失效。授权重新建立后，原工程可按审片记录继续。
 5. **兼容入口**。先交付直接连接。对只支持 stdio 或需要稳定配置的宿主，可增设随 App 提供的 `--mcp-stdio` 桥。由客户端启动，读取受当前用户保护的实例描述和独立凭证引用，转接同一 `/mcp`。不启动第二个工程宿主，不依赖 `mkfx`，stdout 只写协议。主程序重启后必须重新核验实例和授权。
 
 本机预配置凭证是一项明确的兼容性取舍，只适用于支持该配置的客户端。它不提供 [MCP OAuth 授权发现](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)。若以后支持跨机或只接受 OAuth 的客户端，另行实施受保护资源元数据、授权服务器、PKCE、受众校验与安全传输。首期不开放 LAN。
 
 ### 2.2 身份、权限和安全
 
-在现有中间件中先统一执行 loopback、精确 Host、非法 Origin、URL 凭证和停机检查，再按可信路由元数据选择认证方式。`/mcp` 不沿用 `/api/v1` 的默认 CORS 放行。只接受本机原生客户端或明确允许的 Origin，非法 Origin 返回 403，缺少 Origin 仍须认证。保留 SDK 对协议头与正文一致性的验证。见 [Streamable HTTP 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。
+在现有中间件中先统一执行 loopback、精确 Host、非法 Origin、URL 凭证和停机检查，再按可信路由元数据选择认证方式。`/mcp` 不沿用 `/api/v1` 的默认 CORS 放行。免令牌模式拒绝携带 Origin、Sec-Fetch-Site 或 GUI 身份头的请求。若提供了 Authorization，必须验证通过，不能回退为免令牌访问。保留 SDK 对协议头与正文一致性的验证。见 [Streamable HTTP 规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。
 
 由宿主从授权解析 `actorId`、`ownerClientId`、`hostInstanceId`、`projectSessionId`、权限、过期时间和撤销代次。调用方不得自行指定 owner。沿用 [ClientRegistry](../../backend/src/MakoKaraGenerator.Backend.Hosting/ClientLifecycle.cs) 的生命周期保护，在同一锁内检查 owner 租约并固定操作。Agent 不为 GUI 偷续心跳。保留现有 owner 查询和只读检查，另记真实 actor、轮次、操作、目标、前后修订和结果。
 

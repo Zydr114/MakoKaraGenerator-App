@@ -161,7 +161,9 @@ public sealed partial class McpTransportTests
         await using var f = await Fixture.Create(exportFixture: true, analysisFixture: true);
         var actual = new MakoKaraGenerator.Scripting.RuntimeDiagnostic(new("actual"), "artifact", "render", 0,
             new(MakoKaraGenerator.Scripting.DiagnosticSeverity.Error, "ActualError", "actual failure"));
-        f.Exporter.Failure = new("ActualFailure", "controlled", RuntimeDiagnosticSnapshot.FromOccurrences([new(Guid.NewGuid(), 1, actual)]));
+        var epoch = Guid.NewGuid();
+        f.Exporter.Failure = new("ActualFailure", "controlled",
+            RuntimeDiagnosticSnapshot.FromOccurrences([new(epoch, 1, actual), new(epoch, 2, actual)]));
         f.Exporter.Release.TrySetResult();
         await using var agent = await Connect(await Issue(f, true));
         var (bindingId, roundId) = await BeginJobRound(agent);
@@ -171,12 +173,29 @@ public sealed partial class McpTransportTests
         var result = Data(await Invoke(agent, "mako_job_read", new { bindingId, jobId, view = "result" }));
         Assert.Equal("ActualFailure", result.GetProperty("report").GetProperty("failureCode").GetString());
         Assert.DoesNotContain(f.Project.AudioAssetId!, result.GetRawText(), StringComparison.Ordinal);
-        var page = Data(await Invoke(agent, "mako_job_read", new { bindingId, jobId, view = "diagnostics" }));
-        Assert.Equal("ActualError", page.GetProperty("page").GetProperty("diagnostics")[0].GetProperty("code").GetString());
         var raw = Data(await Invoke(agent, "mako_job_read", new { bindingId, jobId, view = "report" }));
         var bytes = raw.GetProperty("base64").GetBytesFromBase64();
-        Assert.Equal(WorkerProtocol.ComputeSha256(bytes), raw.GetProperty("sha256").GetString());
+        var hash = WorkerProtocol.ComputeSha256(bytes);
+        Assert.Equal(hash, raw.GetProperty("sha256").GetString());
         Assert.DoesNotContain(f.Project.AudioAssetId!, System.Text.Encoding.UTF8.GetString(bytes), StringComparison.Ordinal);
+        var status = Data(await Invoke(agent, "mako_job_read", new { bindingId, jobId })).GetProperty("job");
+        Assert.DoesNotContain(f.Project.AudioAssetId!, status.GetRawText(), StringComparison.Ordinal);
+        var reference = status.GetProperty("failureReportRef");
+        Assert.Equal(hash, reference.GetProperty("sha256").GetString());
+        Assert.Equal(bytes.LongLength, reference.GetProperty("sizeBytes").GetInt64());
+        var first = Data(await Invoke(agent, "mako_job_read", new { bindingId, jobId, view = "diagnostics", limit = 1 })).GetProperty("page");
+        Assert.Equal("ActualError", first.GetProperty("diagnostics")[0].GetProperty("code").GetString());
+        Assert.Equal(hash, first.GetProperty("reportSha256").GetString());
+        var cursor = first.GetProperty("nextCursor").GetString();
+        Assert.Contains(hash, cursor, StringComparison.Ordinal);
+        var next = new { bindingId, jobId, view = "diagnostics", cursor, limit = 1 };
+        var second = Data(await Invoke(agent, "mako_job_read", next)).GetProperty("page");
+        Assert.Equal(hash, second.GetProperty("reportSha256").GetString());
+        Assert.Equal("2", second.GetProperty("diagnostics")[0].GetProperty("occurrence").GetProperty("sequence").GetString());
+        var native = f.Projects.ReadExportDiagnostics(f.Client.ClientId, jobId, null, 1).Response!;
+        Assert.NotEqual(hash, native.ReportSha256);
+        Assert.Equal(WorkerProtocol.ComputeSha256(f.Projects.ReadExportResult(f.Client.ClientId, jobId).Response!), native.ReportSha256);
+        ToolError(await Invoke(agent, "mako_job_read", next with { cursor = native.NextCursor }), "diagnosticCursorExpired");
         ToolError(await Invoke(agent, "mako_job_read", new { bindingId, jobId, view = "content" }), "exportArtifactNotFound");
     }
 

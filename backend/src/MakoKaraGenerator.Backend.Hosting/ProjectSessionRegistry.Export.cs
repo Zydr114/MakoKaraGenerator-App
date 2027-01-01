@@ -538,7 +538,8 @@ public sealed partial class ProjectSessionRegistry
         return BackendOperationResult<BackendExportPreviewFrame?>.Success(job.LatestExportPreview);
     }
 
-    public BackendOperationResult<byte[]> ReadExportResult(string clientId, string jobId, bool recovered = false)
+    public BackendOperationResult<byte[]> ReadExportResult(string clientId, string jobId, bool recovered = false,
+        bool redactAudioHandle = false)
     {
         JobResponse? job = FindExportJob(clientId, jobId, recovered);
         if (job is null || (job.ExportResult is null && job.FailureReportRef is null) || _exportArtifacts is null)
@@ -553,6 +554,13 @@ public sealed partial class ProjectSessionRegistry
                 ExportFailureReportDto failed = BackendExportFailureReportCodec.Decode(failedBytes, _exportOptions!.MaxReportBytes, _exportOptions.MaxOccurrences);
                 if (failed.Source != job.Input || failed.Input != job.ExportInput || failed.FailureCode != job.FailureCode)
                     throw new IOException("失败报告来源与唯一账本不一致。");
+                // Only project a verified report. MCP status, pagination and chunks all describe these exact bytes.
+                if (redactAudioHandle && failed.Input.Audio is { } audio)
+                {
+                    var input = failed.Input with { Audio = audio with { AssetId = "" } };
+                    failedBytes = BackendExportFailureReportCodec.Encode(failed with { Input = input },
+                        _exportOptions.MaxReportBytes, _exportOptions.MaxOccurrences);
+                }
                 return BackendOperationResult<byte[]>.Success(failedBytes);
             }
             byte[] bytes = _exportArtifacts.ReadReport(jobId, job.ExportResult!);
@@ -623,16 +631,19 @@ public sealed partial class ProjectSessionRegistry
         catch (IOException) { return Reject<BackendExportReadLease>(BackendErrorCode.TaskExecutionFailed, "已登记媒体长度或类型校验失败。"); }
     }
 
-    public BackendOperationResult<ExportDiagnosticsPageDto> ReadExportDiagnostics(string clientId, string jobId, string? cursor, int? limit, bool recovered = false)
+    public BackendOperationResult<ExportDiagnosticsPageDto> ReadExportDiagnostics(string clientId, string jobId,
+        string? cursor, int? limit, bool recovered = false, bool redactAudioHandle = false)
     {
-        BackendOperationResult<byte[]> bytes = ReadExportResult(clientId, jobId, recovered);
+        BackendOperationResult<byte[]> bytes = ReadExportResult(clientId, jobId, recovered, redactAudioHandle);
         if (!bytes.Accepted) return BackendOperationResult<ExportDiagnosticsPageDto>.Rejected(bytes.Error!);
         JobResponse? job = FindExportJob(clientId, jobId, recovered);
         if (job is null || (job.ExportResult is null && job.FailureReportRef is null))
             return Reject<ExportDiagnosticsPageDto>(BackendErrorCode.ExportArtifactNotFound, "报告已到期。");
         int size = limit ?? _exportOptions!.MaxDiagnosticsPageSize;
         if (size < 1 || size > _exportOptions!.MaxDiagnosticsPageSize) return Reject<ExportDiagnosticsPageDto>(BackendErrorCode.DiagnosticLimitExceeded, "诊断页大小超限。");
-        string hash = job.FailureReportRef?.Sha256 ?? job.ExportResult!.Report.Sha256; string prefix = jobId + ":" + hash + ":"; int offset = 0;
+        string hash = redactAudioHandle && job.FailureReportRef is not null
+            ? WorkerProtocol.ComputeSha256(bytes.Response!) : job.FailureReportRef?.Sha256 ?? job.ExportResult!.Report.Sha256;
+        string prefix = jobId + ":" + hash + ":"; int offset = 0;
         if (cursor is not null && (!cursor.StartsWith(prefix, StringComparison.Ordinal)
             || !int.TryParse(cursor.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out offset)))
             return Reject<ExportDiagnosticsPageDto>(BackendErrorCode.DiagnosticCursorExpired, "游标不属于此导出报告。");

@@ -92,6 +92,7 @@ internal sealed partial class MakoTools
     private static JobResponse JobForAgent(JobResponse job) => job with
     {
         Result = null,
+        FailureReportRef = null, // Only mako_job_read can provide the reference for a verified redacted report.
         ExportInput = job.ExportInput is { Audio: { } audio } export
             ? export with { Audio = audio with { AssetId = "" } } : job.ExportInput,
         AnalysisInput = job.AnalysisInput is { } analysis

@@ -23,13 +23,20 @@ internal sealed partial class MakoTools
         string owner = grant.Owner;
         var current = projects.ReadJob(owner, jobId);
         if (current.Error is { } error) return Failure(error);
-        var job = JobForAgent(current.Response!);
+        var job = current.Response!;
         switch (view)
         {
             case "status":
-                return Output(new { job });
+                var status = JobForAgent(job);
+                if (job.FailureReportRef is { } reference &&
+                    projects.ReadExportResult(owner, jobId, redactAudioHandle: true).Response is { } bytes)
+                {
+                    status = status with { FailureReportRef = reference with
+                        { SizeBytes = bytes.LongLength, Sha256 = WorkerProtocol.ComputeSha256(bytes) } };
+                }
+                return Output(new { job = status });
             case "diagnostics" when kind == "export":
-                var export = projects.ReadExportDiagnostics(owner, jobId, cursor, limit);
+                var export = projects.ReadExportDiagnostics(owner, jobId, cursor, limit, redactAudioHandle: true);
                 return export.Error is { } e ? Failure(e) : Output(new { page = export.Response });
             case "diagnostics" when kind == "validation":
                 var validation = projects.ReadValidationDiagnostics(owner, jobId, cursor, limit);
@@ -80,16 +87,9 @@ internal sealed partial class MakoTools
             return Invalid("当前任务尚无报告，请先用 status 核对终态。");
         var result = job.Kind == "validation"
             ? projects.ReadValidationResult(owner, job.JobId)
-            : projects.ReadExportResult(owner, job.JobId);
+            : projects.ReadExportResult(owner, job.JobId, redactAudioHandle: true);
         if (result.Error is { } error) return Failure(error);
         byte[] bytes = result.Response!;
-        // An export failure report mirrors its original input including the GUI's audio handle.
-        // Return a new digest for this redacted representation, never for the original bytes.
-        if (job.FailureReportRef is not null)
-        {
-            var failure = JsonSerializer.Deserialize<ExportFailureReportDto>(bytes, Wire)!;
-            bytes = JsonSerializer.SerializeToUtf8Bytes(failure with { Input = job.ExportInput! }, Wire);
-        }
         if (view == "report")
         {
             using var stream = new MemoryStream(bytes, writable: false);

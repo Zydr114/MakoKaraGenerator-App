@@ -73,7 +73,7 @@ public sealed class McpReviewTests
         Assert.False(Directory.Exists(Path.Combine(registry.McpCollaborationRoot, "artifacts")));
     }
 
-    private static ProjectSessionRegistry Create(TemporaryDirectory directory, string host, out ResourceStore resources)
+    internal static ProjectSessionRegistry Create(TemporaryDirectory directory, string host, out ResourceStore resources)
     {
         resources = new(new() { ResourceRoot = directory.FilePath(host) });
         WaveformPeakBuilder peaks = new();
@@ -84,7 +84,7 @@ public sealed class McpReviewTests
         return registry;
     }
 
-    private static async Task<string> CreateProject(TemporaryDirectory directory, ProjectSessionRegistry registry, ResourceStore resources)
+    internal static async Task<string> CreateProject(TemporaryDirectory directory, ProjectSessionRegistry registry, ResourceStore resources)
     {
         string audio = directory.FilePath("song.wav");
         WavWriter.Write(audio, new float[8000], 8000);

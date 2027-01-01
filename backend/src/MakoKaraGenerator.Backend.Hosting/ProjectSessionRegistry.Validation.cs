@@ -86,7 +86,8 @@ public sealed partial class ProjectSessionRegistry
             ProjectSnapshot snapshot = ProjectSnapshot.FromProject(session.Workspace.Project);
             if (ScriptBackendError(snapshot, request.RenderBackend) is { } scriptBackendError)
                 return BackendOperationResult<JobResponse>.Rejected(scriptBackendError);
-            ValidateValidationPlan(snapshot, request.FramesPerOutput);
+            if (CheckValidationPlan(snapshot, request.FramesPerOutput) is { } planError)
+                return BackendOperationResult<JobResponse>.Rejected(planError);
             if (ProjectRuntimeSpectrumGrant.Required(snapshot))
                 return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "正式验证Worker未提供固定音频频谱输入能力。");
             string profile = ProjectPreviewSnapshotProfile.Select(snapshot);
@@ -145,7 +146,8 @@ public sealed partial class ProjectSessionRegistry
             ProjectSnapshot snapshot = ProjectSnapshot.FromProject(session.Workspace.Project);
             if (ScriptBackendError(snapshot, request.RenderBackend) is { } scriptBackendError)
                 return BackendOperationResult<JobResponse>.Rejected(scriptBackendError);
-            ValidateValidationPlan(snapshot, request.FramesPerOutput);
+            if (CheckValidationPlan(snapshot, request.FramesPerOutput) is { } planError)
+                return BackendOperationResult<JobResponse>.Rejected(planError);
             lease = session.AcquireProjectRuntimeInput(snapshot);
             // 正式验证与导出一样等背景分析完成，不把分析中输入当作最终结果。
             lease.WaitForMediaFeatures = true;
@@ -210,15 +212,38 @@ public sealed partial class ProjectSessionRegistry
         }
     }
 
+    // Author samples keep their original throwing validation delegate.
     private void ValidateValidationPlan(ProjectSnapshot snapshot, int framesPerOutput)
+    {
+        if (CheckValidationPlan(snapshot, framesPerOutput) is { } error)
+            throw new ArgumentOutOfRangeException(nameof(framesPerOutput), error.Message);
+    }
+
+    private BackendErrorResponse? CheckValidationPlan(ProjectSnapshot snapshot, int framesPerOutput)
     {
         BackendValidationOptions options = _validationOptions!;
         var composition = snapshot.Composition;
-        if (framesPerOutput <= 0 || framesPerOutput > options.MaxFramesPerOutput || composition.CanvasWidth > options.MaxCanvasWidth
-            || composition.CanvasHeight > options.MaxCanvasHeight || checked((long)composition.CanvasWidth * composition.CanvasHeight * 4) > options.MaxRawFrameBytes)
-            throw new ArgumentOutOfRangeException(nameof(framesPerOutput));
-        WorkerValidationContract.ValidateGeometryAndTiming(composition.CanvasWidth, composition.CanvasHeight, composition.OutputDurationUs,
-            composition.FrameRate.Numerator, composition.FrameRate.Denominator, framesPerOutput);
+        if (composition.OutputDurationUs is null or <= 0)
+            return new(BackendErrorCode.InvalidRequest,
+                "正式验证需要明确的工程输出时长。仅检查画面时可直接预览指定时间，无需修改时长。", "composition.outputDurationUs");
+        int maxFrames = Math.Min(options.MaxFramesPerOutput, WorkerValidationContract.MaximumFramesPerOutput);
+        if (framesPerOutput <= 0 || framesPerOutput > maxFrames)
+            return new(BackendErrorCode.InvalidRequest, $"每种输出的验证帧数应为 1 至 {maxFrames}。", "framesPerOutput");
+        if (composition.CanvasWidth > Math.Min(options.MaxCanvasWidth, WorkerValidationContract.MaximumCanvasWidth)
+            || composition.CanvasHeight > Math.Min(options.MaxCanvasHeight, WorkerValidationContract.MaximumCanvasHeight)
+            || checked((long)composition.CanvasWidth * composition.CanvasHeight * 4) >
+                Math.Min(options.MaxRawFrameBytes, WorkerValidationContract.MaximumRawFrameBytes))
+            return new(BackendErrorCode.InvalidRequest, "工程画布超出部署的正式验证尺寸或单帧预算。", "composition");
+        try
+        {
+            WorkerValidationContract.ValidateGeometryAndTiming(composition.CanvasWidth, composition.CanvasHeight, composition.OutputDurationUs,
+                composition.FrameRate.Numerator, composition.FrameRate.Denominator, framesPerOutput);
+            return null;
+        }
+        catch (WorkerProtocolException)
+        {
+            return new(BackendErrorCode.InvalidRequest, "请核对帧率并减少每种输出的验证帧数，末帧不能超过工程时长。", "framesPerOutput");
+        }
     }
 
     private async Task RunValidationAsync(ValidationWork work, BackendJob job)

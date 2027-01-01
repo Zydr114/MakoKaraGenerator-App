@@ -6,6 +6,26 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 
 public sealed partial class McpTransportTests
 {
+    [Theory]
+    [InlineData(null, 3, "composition.outputDurationUs")]
+    [InlineData(3000000L, 601, "framesPerOutput")]
+    [InlineData(30000L, 3, "framesPerOutput")]
+    public async Task ValidationPlanNamesMissingDurationOrOutOfRangeFrameCount(long? duration, int count, string field)
+    {
+        await using var f = await Fixture.Create(emptyClient: true);
+        string client = f.Client.ClientId;
+        var audio = await f.Resources.UploadAsync(client, "clock.wav", "audio/wav", new MemoryStream([1, 2, 3]));
+        f.Project = (await f.Projects.CreateAsync(client,
+            new("Plan", audio.AssetId, null, new(640, 360, 30, 1, OutputDurationUs: duration), Metadata: f.Metadata()))).Session!;
+        await using var agent = await Connect(await Issue(f, true));
+        var (bindingId, roundId) = await StartPackageRound(agent);
+        var result = await Invoke(agent, "mako_validate",
+            new { bindingId, roundId, operationId = "validate", expectedRevision = "0", framesPerOutput = count });
+        ToolError(result, "invalidRequest");
+        Assert.Equal(field, Field(result.StructuredContent!.Value, "field"));
+        Assert.Equal(0, f.Validation.Calls);
+    }
+
     [Fact]
     public async Task OnlyLibraryGrantsCanDiscoverAndSubmitTemplateReferences()
     {

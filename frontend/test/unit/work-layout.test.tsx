@@ -201,22 +201,27 @@ describe('工作区只消费布局声明', () => {
 describe('画面页', () => {
   const picture = { page: 'picture', className: 'picture' } as const;
 
-  it('Adobe 画面页使用通栏时间轴，其他风格保留全高右栏。中等宽度只收左栏，极窄时恢复双侧覆盖', async () => {
+  it('所有风格的画面页使用独立通栏时间轴，中等宽度只收左栏，极窄时恢复双侧覆盖', async () => {
     for (const id of SKIN_IDS) {
       await render(id, undefined, picture);
       const adobe = id === 'adobe';
+      expect(get('.picture .left.docked')).toBeTruthy();
       expect(get('.picture .right.docked')).toBeTruthy();
-      expect(!!get('.full-height-right')).toBe(!adobe);
+      const dock = get('.work-dock');
+      expect(dock.querySelector('.timeline-canvas')).toBeTruthy();
+      expect(get('.full-height-right, .joins')).toBeNull();
       expect(css('--left')).toBe(adobe ? '256px' : '280px');
       expect(css('--right')).toBe(adobe ? '328px' : '360px');
       await width(1024);
       expect(css('--left')).toBe('40px');
       expect(get('.right.docked')).toBeTruthy();
-      expect(!!get('.full-height-right')).toBe(!adobe);
+      expect(get('.full-height-right, .joins')).toBeNull();
+      expect(get('.work-dock')).toBe(dock);
       await width(959);
       expect(get('.work-banner')).toBeTruthy();
       expect(get('.work-rail.right')).toBeTruthy();
-      expect(get('.full-height-right')).toBeNull();
+      expect(get('.full-height-right, .joins')).toBeNull();
+      expect(get('.work-dock')).toBe(dock);
       await width(1280);
     }
   });
@@ -233,13 +238,14 @@ describe('画面页', () => {
     }
   });
 
-  it('宽屏切到浮窗或取消固定后恢复通栏时间轴，缩窗不修改偏好', async () => {
+  it('浮窗、取消固定和临时停靠都保留通栏时间轴，缩窗不修改偏好', async () => {
     await render('macos', undefined, picture);
     await act(async () => get('[aria-label="浮动检查器"]').click());
     expect(get('.right.floating')).toBeTruthy();
     expect(get('.full-height-right')).toBeNull();
     await width(1100);
-    expect(get('.full-height-right .right.docked')).toBeTruthy();
+    expect(get('.right.docked')).toBeTruthy();
+    expect(get('.full-height-right')).toBeNull();
     await width(1440);
     expect(get('.right.floating')).toBeTruthy();
     await render('fluent', undefined, picture);
@@ -247,14 +253,16 @@ describe('画面页', () => {
     expect(get('.right.overlay')).toBeTruthy();
     expect(get('.full-height-right')).toBeNull();
     await width(1100);
-    expect(get('.full-height-right .right.docked')).toBeTruthy();
+    expect(get('.right.docked')).toBeTruthy();
+    expect(get('.full-height-right')).toBeNull();
     await width(1440);
     expect(get('.right.overlay')).toBeTruthy();
   });
 
-  it('联动区按剩余高度收放，不与全高右栏叠用，右栏内容保持挂载', async () => {
+  it('联动区按剩余高度收放，通栏时间轴与右栏内容保持挂载', async () => {
     await render('synth', undefined, picture);
     const input = get('.right input');
+    const dock = get('.work-dock');
     const right = { ...props.right!, quickPanel: '快捷区' };
     const show = () => render('synth', undefined, { ...picture, right });
     Object.defineProperty(get('.work-side.left'), 'clientHeight', { configurable: true, value: 520 });
@@ -263,11 +271,15 @@ describe('画面页', () => {
     expect(get('.full-height-right')).toBeNull();
     await height(800);
     expect(get('.with-quick-panel')).toBeNull();
-    expect(get('.full-height-right .right input')).toBe(input);
+    expect(get('.full-height-right')).toBeNull();
+    expect(get('.right.docked input')).toBe(input);
+    expect(get('.work-dock')).toBe(dock);
     Object.defineProperty(get('.work-side.left'), 'clientHeight', { value: 420 });
     await height(900);
     expect(get('.with-quick-panel')).toBeNull();
-    expect(get('.full-height-right .right input')).toBe(input);
+    expect(get('.full-height-right')).toBeNull();
+    expect(get('.right.docked input')).toBe(input);
+    expect(get('.work-dock')).toBe(dock);
   });
 
   it('短窗限制时间轴高度，调整其他分隔条不回写临时上限，复位只更新共享高度', async () => {

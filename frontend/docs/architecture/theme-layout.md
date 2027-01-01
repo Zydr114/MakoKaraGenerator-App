@@ -50,7 +50,9 @@ export const studioLayout = {
 | `pinnableInspector` | 设为 `true` 后首次以固定右栏显示。取消固定可展开覆盖栏，点击工作区其他位置或按 Esc 收起。点击右侧窄条可再次展开并固定。 |
 | `quickPanel` | `'bottom'` 在下方快捷栏和完整右栏间切换。`'persistent'` 允许通过「详细参数」独立开合右栏。`'linked'` 让快捷栏和常驻右栏共用当前参数组。默认关闭。 |
 
-画面页未指定布局时，左右栏分别为 280 和 360 px，底部区在右栏前截止。Adobe 紧凑为该页设置 256 和 328 px，沿用主题的通栏底部区。其他页面可用不同的栏宽。画面的对象标题与参数区独立，详细参数和模板卡片在检查器内部展开。
+画面页默认使用 `separate`。六套内置主题在宽屏下都将对象列表、画布、检查器并排放在上方，波形编辑器独占底部整行。浮动、收起或重新固定检查器时，波形宽度保持不变。左右栏默认为 280 和 360 px，Adobe 紧凑为 256 和 328 px。详细参数和模板卡片在检查器内部展开。
+
+Adobe 紧凑的界面正文为 13.2 px，小号提示为 12.1 px。时间轴绘制通过 `TimelineStyle.fontScale` 将标尺、轨道与提示等文字同步放大 10%。这两处字号只影响编辑界面，成片字幕字号由工程样式决定。
 
 时间轴预设 `timelineHeight` 放在 `SkinLayout` 顶层。省略时为 `standard`，Adobe 采用 `compact`。两种预设共用手调高度和上限，默认高度算法见 [timelineSize](../../src/editor/workspace/layout-prefs.ts) 和[统一波形编辑器](../../../docs/plan/unified-waveform.md)。
 

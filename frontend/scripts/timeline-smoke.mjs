@@ -140,10 +140,16 @@ try {
     for (const [w,h,target,compact] of [[1440,900,384,225],[1280,720,278,180],[1024,640,235,160]]) {
       await size(w,h);
       let baseline;
+      let lyricsWidth;
       for (const name of ['lyrics','picture','orchestration','appearance']) {
         await go(name);
         await expectHeight(skin === 'adobe' ? compact : target);
         await wait('(' + layout + ').aligned', name + ' 参考轨和波形共用坐标');
+        if (name === 'lyrics') lyricsWidth = await page.eval("document.querySelector('.timeline-canvas').clientWidth");
+        if (name === 'picture') {
+          const width = await page.eval("document.querySelector('.timeline-canvas').clientWidth");
+          assert.equal(width, lyricsWidth, skin + ' 画面与歌词页的波形都应横跨工作区');
+        }
         const result = await page.eval(layout);
         assert.equal(result.current, '文本块');
         assert.equal(result.reference.length, 3);

@@ -166,7 +166,8 @@ public abstract class PreviewTransportTestBase
             IBackendExportExecutor? injectedExportExecutor = null, BackendExportCapabilities? exportCapabilities = null,
             bool packageProfile = false, bool imageProfile = false,
             long? maxAssetBytes = null, long? maxAssetQuotaBytes = null, int maxAssets = 4096,
-            BackendRenderBackendConfiguration? renderBackends = null, bool audioModels = false, HttpMessageHandler? marketHandler = null)
+            BackendRenderBackendConfiguration? renderBackends = null, bool audioModels = false, HttpMessageHandler? marketHandler = null,
+            IBackendValidationExecutor? injectedValidationExecutor = null)
         {
             Fixture fixture = new();
             BackendHostOptions options = new() { ResourceRoot = Path.Combine(fixture._directory.Path, "resources"), UnreferencedAssetLifetimeSeconds = 1,
@@ -188,7 +189,7 @@ public abstract class PreviewTransportTestBase
                     ["preview-test-root"] = Path.Combine(fixture._directory.Path, "projects"),
                 },
             });
-            fixture.Projects.ConfigureValidationTasks(enabled ? fixture.Validation : null);
+            fixture.Projects.ConfigureValidationTasks(enabled ? injectedValidationExecutor ?? fixture.Validation : null);
             fixture.Projects.ConfigureExportTasks(enabled ? injectedExportExecutor ?? fixture.Exporter : null, exportCapabilities ?? new(enabled, enabled, enabled,
                 AudioProfiles: compressedExport ? [BackendAudioInputProfiles.Pcm16Wave, BackendAudioInputProfiles.Mp3, BackendAudioInputProfiles.Flac,
                     BackendAudioInputProfiles.Aac, BackendAudioInputProfiles.Mov, BackendAudioInputProfiles.Ogg] : null,

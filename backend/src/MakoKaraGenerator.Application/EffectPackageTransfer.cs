@@ -33,18 +33,32 @@ public static class EffectPackageTransfer
     private static async Task<EffectPackageContents> ReadArchiveGuardedAsync(string path, EffectPackageProfile? expected, EffectPackageContentBudget? budget,
         CancellationToken cancellationToken)
     {
-        try { return await ReadArchiveCoreAsync(path, expected, budget, cancellationToken).ConfigureAwait(false); }
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        cancellationToken.ThrowIfCancellationRequested(); RejectLink(path, "package.mkfx");
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
+        return await ReadArchiveStreamAsync(input, expected, budget, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>按与文件相同的归档检查读取已固定的流。调用方保留流的所有权，完成后可倒回并上传。</summary>
+    public static Task<EffectPackageContents> ReadSupportedArchiveFromStreamAsync(Stream input,
+        EffectPackageContentBudget? budget = null, CancellationToken cancellationToken = default) =>
+        ReadArchiveStreamAsync(input, null, budget, cancellationToken);
+
+    private static async Task<EffectPackageContents> ReadArchiveStreamAsync(Stream input, EffectPackageProfile? expected,
+        EffectPackageContentBudget? budget, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (!input.CanRead || !input.CanSeek) throw new ArgumentException("效果包归档必须可读且可定位。", nameof(input));
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadArchiveCoreAsync(input, expected, budget, cancellationToken).ConfigureAwait(false); }
         catch (InvalidDataException exception)
         { throw new EffectPackageException("PackageArchiveInvalid", "package.mkfx", "效果包不是完整有效的 ZIP。", exception); }
     }
 
-    private static async Task<EffectPackageContents> ReadArchiveCoreAsync(string path, EffectPackageProfile? expected, EffectPackageContentBudget? budget,
+    private static async Task<EffectPackageContents> ReadArchiveCoreAsync(Stream input, EffectPackageProfile? expected, EffectPackageContentBudget? budget,
         CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        cancellationToken.ThrowIfCancellationRequested(); RejectLink(path, "package.mkfx");
-        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
-        using var archive = new ZipArchive(input, ZipArchiveMode.Read, false, Encoding.UTF8);
+        using var archive = new ZipArchive(input, ZipArchiveMode.Read, true, Encoding.UTF8);
         EffectPackageContentUsage usage = new(budget);
         Dictionary<string, ReadOnlyMemory<byte>> files = new(StringComparer.Ordinal);
         HashSet<string> paths = new(StringComparer.Ordinal);

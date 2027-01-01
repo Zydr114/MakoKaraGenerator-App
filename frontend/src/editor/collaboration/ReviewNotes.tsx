@@ -40,9 +40,10 @@ function targetLabel(session: EditorSession, note: ReviewNoteDto, current: boole
   return scopeLabels[note.scope];
 }
 
-export function ReviewNotes({ session, target, round, content, current, editable, selectedId, pausedFrame, onSelect, onChange, onAdd }: {
+export function ReviewNotes({ session, target, round, content, current, editable, selectedId, matchingId, pausedFrame, onSelect, onChange, onAdd }: {
   session: EditorSession; target: AppearanceTarget | undefined; round: ReviewRoundDto; content: ReviewContent; current: boolean; editable: boolean;
   pausedFrame: PausedFrame | undefined;
+  matchingId: string | undefined;
   selectedId: string | undefined; onSelect: (id: string | undefined, frame?: number) => void;
   onChange: (next: ReviewContent) => void; onAdd?: (() => void) | undefined;
 }) {
@@ -82,7 +83,8 @@ export function ReviewNotes({ session, target, round, content, current, editable
                 if (selected) onSelect(undefined);
               }} />}
             </div>
-            <small>{targetLabel(session, note, current)}</small>
+            <small aria-live={selected ? 'polite' : undefined}>{matchingId === note.annotationId ? '正在识别歌词行…'
+              : !associated && note.region ? '区域 · 未关联歌词' : targetLabel(session, note, current)}</small>
             {selected && editable ? <>
               <TextField label="批注内容" rows={3} value={note.text} autoFocus={!note.text} placeholder="哪里需要调整或保留？"
                 onChange={text => update({ ...note, text })} />
@@ -114,7 +116,10 @@ function NoteRange({ note, paused, update }: {
   const start = note.frameIndex, end = note.endFrameIndex;
   return <div className="mcp-row" role="group" aria-label="用暂停画面调整批注范围">
     <Button size="sm" isDisabled={!paused || paused.frame === start || (end !== undefined && paused.frame >= end)}
-      onPress={() => { if (paused?.stillCurrent()) update({ ...note, frameIndex: paused.frame }); }}>设为起点</Button>
+      onPress={() => {
+        // 起点已改变，原帧命中的歌词不一定仍在此处。保留区域和文字，可重新关联选中项。
+        if (paused?.stillCurrent()) update(bindNote({ ...note, frameIndex: paused.frame }, undefined));
+      }}>设为起点</Button>
     <Button size="sm" isDisabled={!paused || start === undefined || paused.frame <= start || paused.frame === end}
       onPress={() => { if (paused?.stillCurrent()) update({ ...note, endFrameIndex: paused.frame }); }}>设为终点</Button>
     {end !== undefined && <Button size="sm" variant="ghost" isDisabled={!paused}

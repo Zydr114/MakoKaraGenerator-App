@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { microsToNumber, type ReviewRegionDto, type ReviewRoundDto } from '../../protocol';
+import { microsToNumber, type ReviewNoteDto, type ReviewRegionDto, type ReviewRoundDto } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import type { AppearanceTarget } from '../model/appearance-targets';
 import { PreviewPanel } from '../preview/PreviewPanel';
@@ -11,9 +11,10 @@ import { useObservable } from '../ui/hooks';
 import { Tag } from '../ui/indicators';
 import { AnnotationPreview, type PausedFrame } from './AnnotationPreview';
 import { hasAttachedAgent, NO_MCP, type McpGrantStore } from './mcp-grants';
-import { bindNote, ReviewNotes } from './ReviewNotes';
+import { ReviewNotes } from './ReviewNotes';
 import { ReviewPlayer, type PlayerHandle } from './ReviewPlayer';
-import { frameTimeUs } from './review-geometry';
+import { frameTimeUs, type VideoPoint } from './review-geometry';
+import { useReviewLineMatch } from './review-line-match';
 import { forSession } from './review-registry';
 import { alignmentTarget, canStartReview, invalidReview, matchesReviewSource, NO_REVIEW, reviewContent, reviewSource, type ReviewStore, type Decision } from './review-store';
 import '../theme/collaboration.css';
@@ -47,6 +48,8 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
   const conflict = !!draft && (!pending || draft.base !== round?.reviewRevision);
   const editable = active && pending && !!round?.preview && !conflict && (!state.writing || !!draft);
   const content = draft ?? (round && reviewContent(round));
+  const { matchingId, findLine } = useReviewLineMatch(session, store, round, pausedFrame,
+    editable && !history ? draft?.notes.find(n => n.annotationId === selected) : undefined);
   const canMark = editable && !history && !!content && content.notes.length < 100;
   const canStart = !!store && !busy && canStartReview(state);
   useEffect(() => store?.watch(), [store]);
@@ -86,14 +89,16 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
   </div>;
   if (!active || !store) return { active: false, history: false, bar };
 
-  const mark = (frameIndex?: number, region?: ReviewRegionDto) => {
+  const mark = (frameIndex?: number, region?: ReviewRegionDto, point?: VideoPoint) => {
     if (!canMark || !content || !round || !matchesReviewSource(round, session.latestRevision)) return;
-    const note = bindNote({
-      annotationId: crypto.randomUUID(), text: '', intent: 'change', scope: 'project',
+    // 编辑器的选择可能来自另一时刻。只有显式点击「关联选中项」才使用该选择。
+    const note: ReviewNoteDto = {
+      annotationId: crypto.randomUUID(), text: '', intent: 'change', scope: region ? 'region' : 'project',
       ...(frameIndex !== undefined && { frameIndex }), ...(region && { region }),
-    }, target);
+    };
     store.edit(round, { ...content, notes: [...content.notes, note] });
     select(note.annotationId);
+    if (region) findLine(note, point);
   };
   const locate = (id: string | undefined, frame?: number) => {
     select(id);
@@ -136,7 +141,8 @@ export function usePictureReview(session: EditorSession, audio: AudioController 
     {previous && <Button size="sm" variant="tonal" onPress={() => show(previous.roundId)}>查看上一轮意见</Button>}
     {round && content && (preview || round.film) && <>
       <ReviewNotes session={session} target={target} round={round} content={content} current={!history} editable={editable} selectedId={selected}
-        pausedFrame={pausedFrame} onAdd={canMark ? () => mark() : undefined} onSelect={locate} onChange={next => store.edit(round, next)} />
+        pausedFrame={pausedFrame} matchingId={matchingId} onAdd={canMark ? () => mark() : undefined} onSelect={locate}
+        onChange={next => store.edit(round, next)} />
       <ReviewActions session={session} round={round} store={store} conflict={conflict} />
     </>}
   </aside>;

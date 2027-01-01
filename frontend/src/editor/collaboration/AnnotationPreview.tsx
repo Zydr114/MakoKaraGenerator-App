@@ -17,7 +17,7 @@ interface Marks {
   notes: ReviewNoteDto[];
   selectedId: string | undefined;
   editable: boolean;
-  onMark: (frame: number, region?: ReviewRegionDto) => void;
+  onMark: (frame: number, region?: ReviewRegionDto, point?: VideoPoint) => void;
 }
 
 export interface PausedFrame {
@@ -61,7 +61,7 @@ function AnnotationOverlay({ notes, selectedId, editable, onMark, frame, onReady
     const box = end && videoRegion(start, end);
     if (!finish) return setRegion(box);
     clear();
-    if (end) onMark(frame, box ?? pointRegion(start));
+    if (end) onMark(frame, box ?? pointRegion(start), box ? undefined : start);
   };
   return <div className="annotation-overlay" data-ready={ready} onPointerDown={down}
     onPointerMove={e => move(e)} onPointerUp={e => move(e, true)} onPointerCancel={clear} onLostPointerCapture={clear}>
@@ -109,9 +109,9 @@ export function AnnotationPreview({ session, audio, store, preview, parent, revi
     size: { width: preview.width, height: preview.height }, imageUrl: png.imageUrl,
     error: png.error ? '历史帧读取失败。' : undefined,
   } : undefined;
-  const mark = (index: number, region?: ReviewRegionDto) => {
+  const mark = (index: number, region?: ReviewRegionDto, point?: VideoPoint) => {
     if (history || audio?.playing || session.latestRevision !== revision || audio && audio.timelineReset$.get() !== reset) return;
-    marks.onMark(index, region);
+    marks.onMark(index, region, point);
   };
   const overlay = (visible: number | undefined) => <AnnotationOverlay
     key={reset + '/' + frame + '/' + (visible !== undefined) + '/' + playing + '/' + marks.editable}

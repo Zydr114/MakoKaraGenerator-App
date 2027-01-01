@@ -1,4 +1,5 @@
-import type { ReviewFilmDto, ReviewNoteDto, ReviewRegionDto } from '../../protocol';
+import type { ReviewFilmDto, ReviewNoteDto, ReviewRegionDto, SceneMeasurement } from '../../protocol';
+import { pointInQuad, quadArea, quads, type LineRef, type Quad } from '../model/scene-geometry';
 
 type Rate = Pick<ReviewFilmDto, 'fpsNumerator' | 'fpsDenominator' | 'frameCount'>;
 type Size = Pick<ReviewFilmDto, 'width' | 'height'>;
@@ -60,4 +61,38 @@ export function pointRegion({ x, y }: VideoPoint): ReviewRegionDto {
   const left = Math.max(0, x - 0.01);
   const top = Math.max(0, y - 0.01);
   return { x: left, y: top, width: Math.min(1, x + 0.01) - left, height: Math.min(1, y + 0.01) - top };
+}
+
+/** 画布上的墨迹可以旋转或倾斜。在两组边的法向上做分离轴测试，贴边不算相交。 */
+function overlaps(quad: Quad, box: Quad) {
+  if (!(quadArea(quad) > 1e-6)) return false;
+  const separated = (x: number, y: number) => {
+    const project = (p: VideoPoint) => p.x * x + p.y * y;
+    const a = quad.map(project), b = box.map(project);
+    return Math.max(...a) <= Math.min(...b) || Math.max(...b) <= Math.min(...a);
+  };
+  if (separated(1, 0) || separated(0, 1)) return false;
+  return !quad.some((p, i) => {
+    const q = quad[(i + 1) % 4]!;
+    return separated(p.y - q.y, q.x - p.x);
+  });
+}
+
+/** 只认送显时刻唯一命中的来源与行。点选保存的小框仅供标注，命中仍取原指针坐标。 */
+export function reviewLineAt(scene: SceneMeasurement, region: ReviewRegionDto, point?: VideoPoint): LineRef | undefined {
+  const { canvasWidth: w, canvasHeight: h } = scene;
+  if (scene.mode !== 'time' || !(w > 0 && h > 0)) return;
+  const x = region.x * w, y = region.y * h, right = x + region.width * w, bottom = y + region.height * h;
+  const box: Quad = [{ x, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }];
+  const location = point && { x: point.x * w, y: point.y * h };
+  let result: LineRef | undefined;
+  for (const el of scene.elements) {
+    if ((el.kind !== 'line' && el.kind !== 'ruby') || el.representative || !el.visible ||
+        el.opacity <= 0 || el.geometryStatus !== 'measuredInk') continue;
+    if (!quads(el.worldCorners).some(q => location ? pointInQuad(location, q) : overlaps(q, box))) continue;
+    const { branchId, lineId } = el;
+    if (!branchId || !lineId || (result && (result.branchId !== branchId || result.lineId !== lineId))) return;
+    result = { branchId, lineId };
+  }
+  return result;
 }

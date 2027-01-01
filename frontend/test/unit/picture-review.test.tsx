@@ -3,10 +3,11 @@ import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ObservableValue, type BinaryResult, type MakoClient } from '../../src/client';
-import { micros, revision, type CollaborationResponse, type McpGrantDto, type ReviewRoundDto } from '../../src/protocol';
+import { micros, revision, type CollaborationResponse, type McpGrantDto, type ReviewRoundDto, type SceneMeasurementResponse } from '../../src/protocol';
 import { McpGrantStore } from '../../src/editor/collaboration/mcp-grants';
 import { usePictureReview } from '../../src/editor/collaboration/ReviewDesk';
 import { bindNote } from '../../src/editor/collaboration/ReviewNotes';
+import { reviewLineAt } from '../../src/editor/collaboration/review-geometry';
 import type { AudioController } from '../../src/editor/audio/audio-controller';
 import type { PreviewPanel } from '../../src/editor/preview/PreviewPanel';
 import type { EditorSession } from '../../src/editor/session/editor-session';
@@ -14,6 +15,10 @@ import { installTheme } from '../../src/editor/theme/theme-store';
 
 let stale = false;
 let playbackUs: number | undefined;
+const measure = vi.hoisted(() => vi.fn<MakoClient['projects']['measureScene']>());
+vi.mock('../../src/editor/connection', () => ({
+  client: { projects: { measureScene: measure } }, renderDevice: { state: { preference: 'default' } },
+}));
 vi.mock('../../src/editor/preview/PreviewPanel', () => ({
   PreviewStage: ({ children }: { children: React.ReactNode }) => <div className="preview-frame">{children}</div>,
   PreviewPanel: (props: ComponentProps<typeof PreviewPanel>) => props.replacement?.content ?? <div className="preview-frame" data-us={props.pausedFrameUs}>
@@ -27,7 +32,7 @@ vi.mock('../../src/editor/ui/dialogs', () => ({ confirmAction: async () => true 
 
 const grant: McpGrantDto = {
   projectSessionId: 'p', grantId: 'g', allowEdit: true, attached: true, checkpointCount: 0, paused: false,
-  local: true, allowLibrary: true, allowSave: false, allowNetwork: false, expiresAtUtc: new Date(0).toISOString(),
+  local: true, allowLibrary: true, allowSave: false, allowNetwork: false, allowImportDirectory: false, expiresAtUtc: new Date(0).toISOString(),
 };
 const round: ReviewRoundDto = {
   roundId: 'r', projectRevision: revision('7'), reviewRevision: revision('1'), state: 'pending',
@@ -46,6 +51,28 @@ let session: EditorSession;
 let root: Root;
 let host: HTMLDivElement;
 const token = { kind: 'token', lineId: 'unique-line-id', branchId: 'unique-branch-id', tokenId: 'unique-token-id' } as const;
+
+/** 审片时选中的旧字与画面中唯一可见的尾句不同。坐标是原画布像素。 */
+function measured(timeUs = '0'): SceneMeasurementResponse {
+  return {
+    projectSessionId: 'p', projectRevision: revision('7'), protocolVersion: '1',
+    measurement: {
+      mode: 'time', timeUs, width: 320, height: 180, canvasWidth: 1920, canvasHeight: 1080, alphaMode: 'opaque',
+      png: null, pngSha256: null, sourceSha256: '', sourceProfile: '', sampleInputFingerprint: '', samplingProfile: 'time-geometry-v1',
+      elements: [{
+        id: 'last', kind: 'line', lineId: 'line-1067', branchId: 'primary', representative: false, visible: true,
+        opacity: 1, geometryStatus: 'measuredInk', worldMatrix: null, pivot: null, fixedReference: null, editReference: null,
+        worldCorners: [{ x: 900, y: 880 }, { x: 1510, y: 880 }, { x: 1510, y: 998 }, { x: 900, y: 998 }],
+      }],
+    },
+  };
+}
+
+function delayMeasurement() {
+  let resolve!: (result: SceneMeasurementResponse) => void;
+  measure.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  return resolve;
+}
 
 function Workspace() {
   const review = usePictureReview(session, audio, store, token, false);
@@ -79,10 +106,12 @@ beforeEach(() => {
   root = createRoot(host);
   session = {
     projectSessionId: 'p', latestRevision: revision('7'), supports: () => true,
-    linesOf: () => [{ id: token.lineId, text: '歌词', tokens: [{ id: token.tokenId, text: '词' }] }],
+    linesOf: () => [{ id: token.lineId, text: '歌词', tokens: [{ id: token.tokenId, text: '词' }] },
+      { id: 'line-1067', text: '尾句', tokens: [] }],
   } as unknown as EditorSession;
   read.mockReset().mockResolvedValue(snapshot(round));
   frame.mockReset();
+  measure.mockReset().mockRejectedValue(new Error('测量暂不可用'));
   change.mockReset();
   store = new McpGrantStore({ collaboration: { read, change, frame } } as unknown as MakoClient, 'p');
 });
@@ -134,7 +163,7 @@ it('送审失败后暂停接管可先查看上一轮并核对版本，明确批�
   expect(host.querySelector('.review-feedback textarea')).toBeTruthy();
 });
 
-it('无音频时按帧定位，拒绝过期预览和黑边，保存选中歌词字及框选坐标并提交', async () => {
+it('无音频时按帧定位，拒绝过期预览和黑边；测量失败不带入旧选择，手动关联后可保存并提交', async () => {
   stale = true;
   await state({});
   await render();
@@ -151,6 +180,10 @@ it('无音频时按帧定位，拒绝过期预览和黑边，保存选中歌词�
   expect(host.querySelector('.review-note')).toBeNull();
   draw(60, 55, 110, 105);
   expect(host.querySelector('.annotation-marker')).toBeTruthy();
+  await act(async () => {});
+  expect(host.textContent).toContain('区域 · 未关联歌词');
+  expect(host.textContent).not.toContain('歌词字 · 词');
+  await click('关联选中项');
   expect(host.textContent).toContain('歌词字 · 词');
   expect(host.textContent).not.toContain('unique-token-id');
   expect(host.textContent).not.toContain('内部报告');
@@ -178,6 +211,114 @@ it('无音频时按帧定位，拒绝过期预览和黑边，保存选中歌词�
   expect(host.textContent).toContain('已调整');
   expect(host.querySelector('.review-feedback textarea')).toBeNull();
   expect(frame).not.toHaveBeenCalled();
+});
+
+it('第 6473 帧框选只关联画面中的尾句，异步返回保留期间填写的意见和坐标', async () => {
+  const preview = { ...round.preview!, fpsNumerator: 30, fpsDenominator: 1, frameCount: 7124, durationUs: micros(237470000) };
+  const current = { ...round, preview };
+  read.mockResolvedValue(snapshot(current));
+  change.mockResolvedValueOnce(snapshot({ ...current, reviewRevision: revision('2') }));
+  const finish = delayMeasurement();
+  await state({});
+  await render();
+  await click('批注');
+  expect(measure).not.toHaveBeenCalled();
+  const seek = host.querySelector<HTMLInputElement>('input[aria-label="定位画面帧"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(seek, '6473');
+    seek.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  draw(90, 103, 178, 127);
+  expect(measure).toHaveBeenCalledWith('p', expect.objectContaining({
+    mode: 'time', expectedRevision: '7', timeUs: '215766666', geometryOnly: true,
+  }), expect.any(AbortSignal));
+  expect(host.textContent).toContain('正在识别歌词行');
+  const field = host.querySelector<HTMLTextAreaElement>('.review-note textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, '结尾增加特效');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => finish(measured('215766666')));
+  expect(host.textContent).toContain('歌词行 · 尾句');
+  expect(host.textContent).not.toContain('歌词字 · 词');
+  await click('保存草稿');
+  const note = change.mock.calls[0]![1].notes![0]!;
+  expect(note).toMatchObject({ scope: 'line', branchId: 'primary', lineId: 'line-1067', text: '结尾增加特效',
+    frameIndex: 6473, region: { x: 0.4, y: 0.73 } });
+  expect(note.tokenId).toBeUndefined();
+});
+
+it.each(['换帧', '新选区', '手动关联', '删除', '断开', '换轮次'])('%s使迟到的测量失效，不得误绑或恢复已删除的批注', async action => {
+  const finish = delayMeasurement();
+  await state({});
+  await render();
+  await click('批注');
+  draw(130, 117, 130, 117);
+  expect(host.textContent).toContain('正在识别歌词行');
+  if (action === '换帧') await click('下一帧');
+  if (action === '新选区') await click('批注此帧');
+  if (action === '手动关联') await click('关联选中项');
+  if (action === '删除') await click('删除批注 1');
+  if (action === '断开') await state({ attached: false });
+  if (action === '换轮次') {
+    read.mockResolvedValue(snapshot({ ...round, roundId: 'next' }, { ...round, state: 'submitted' }));
+    await click('刷新批注');
+  }
+  expect(measure.mock.calls[0]![2]?.aborted).toBe(true);
+  await act(async () => finish(measured()));
+  expect(host.textContent).not.toContain('歌词行 · 尾句');
+  expect(host.textContent?.includes('歌词字 · 词')).toBe(action === '手动关联');
+  if (action === '删除') expect(host.querySelector('.review-note')).toBeNull();
+  if (action === '新选区') expect(host.querySelectorAll('.review-note')).toHaveLength(2);
+});
+
+it.each(['错帧', '错修订', '歧义', '点在标签框边缘'])('%s时仅保存区域，不使用编辑器中残留的选中行', async action => {
+  const response = measured(action === '错帧' ? '1' : '0');
+  if (action === '错修订') response.projectRevision = revision('6');
+  const { elements } = response.measurement;
+  if (action === '歧义') elements.push({ ...elements[0]!, id: 'second', branchId: 'another' });
+  measure.mockResolvedValueOnce(response);
+  await state({});
+  await render();
+  await click('批注');
+  // 在墨迹左边 16.8 画布像素点选。保存的小框会碰到该行，原点击位置并未命中。
+  const x = action === '点在标签框边缘' ? 102 : 130;
+  draw(x, 117, x, 117);
+  await act(async () => {});
+  expect(host.textContent).toContain('区域 · 未关联歌词');
+  expect(host.textContent).not.toContain('歌词行 · 尾句');
+  expect(host.textContent).not.toContain('歌词字 · 词');
+});
+
+it('整帧和总体批注不自动关联选中项，也不触发几何请求', async () => {
+  await state({});
+  await render();
+  await click('批注');
+  await click('批注此帧');
+  await click('添加批注');
+  expect(host.querySelectorAll('.review-note')).toHaveLength(2);
+  expect(host.textContent).not.toContain('歌词字 · 词');
+  expect(measure).not.toHaveBeenCalled();
+});
+
+it('同一行正文和注音只计一次；旋转墨迹不按外接矩形误判，忽略隐藏、透明和代表行', () => {
+  const scene = measured().measurement;
+  const line = scene.elements[0]!;
+  const ruby = { ...line, id: 'ruby', kind: 'ruby', worldCorners: [
+    { x: 1000, y: 780 }, { x: 1050, y: 830 }, { x: 1000, y: 880 }, { x: 950, y: 830 },
+  ] };
+  scene.elements.push(ruby, { ...line, id: 'hidden', visible: false, lineId: 'hidden' },
+    { ...line, id: 'invisible', opacity: 0, lineId: 'invisible' },
+    { ...line, id: 'layout', representative: true, lineId: 'layout' });
+  const expected = { branchId: 'primary', lineId: 'line-1067' };
+  const box = (x: number, y: number, size: number) => ({
+    x: x / 1920, y: y / 1080, width: size / 1920, height: size / 1080,
+  });
+  expect(reviewLineAt(scene, box(950, 780, 15))).toBeUndefined();
+  expect(reviewLineAt(scene, box(995, 825, 10))).toEqual(expected);
+  expect(reviewLineAt(scene, box(915, 755, 280))).toEqual(expected);
+  expect(reviewLineAt(scene, box(990, 810, 10))).toEqual(expected);
+  expect(reviewLineAt({ ...scene, mode: 'layout' }, box(915, 755, 280))).toBeUndefined();
 });
 
 it('偏离版本后只读取对应历史帧，换帧取消旧请求，过期返回不可切回旧图', async () => {
@@ -233,8 +374,11 @@ it('前后帧均可调整区间，在末帧定位、关联歌词、保存草稿�
   expect(host.querySelector('.review-box')).toBeNull();
   await click('设为起点');
   expect(host.querySelector('.review-box')).toBeTruthy();
+  expect(host.textContent).toContain('区域 · 未关联歌词');
+  expect(host.textContent).not.toContain('歌词字 · 词');
   await click('下一帧');
   await click('设为起点');
+  await click('关联选中项');
   await click('定位终点');
   expect(host.querySelector('.preview-frame')?.getAttribute('data-us')).toBe('100100');
   await click('保存草稿');
@@ -384,6 +528,8 @@ it('修订 7 的待审快照验明后重开为 0，允许在新会话中关联�
   expect(host.querySelector('.annotation-overlay')?.getAttribute('data-ready')).toBe('true');
   await click('下一帧');
   draw(60, 55, 60, 55);
+  expect(measure).toHaveBeenCalledWith('p', expect.objectContaining({ expectedRevision: '0' }), expect.any(AbortSignal));
+  await click('关联选中项');
   expect(host.textContent).toContain('歌词字 · 词');
   expect(host.textContent).toContain('关联选中项');
   expect(host.querySelector('.annotation-marker')).toBeTruthy();

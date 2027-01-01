@@ -1,7 +1,7 @@
 // 显式设置 MAKO_MKFX_CLI 为本次发布的 mkfx 路径时，必须完成真实 CLI 与 GPU 的整条链路。
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it, vi } from 'vitest';
@@ -9,7 +9,7 @@ import { MakoClient, MemoryIdentityStore } from '../../src/client';
 import {
   isTerminalJobState, micros, normalizeSeverity,
   type AssetResponse, type BackendDiagnostic, type EffectPackageInspectResponse, type FullTemplateDefinition,
-  type ProjectCommandResponse, type ProjectPresetApplicationSnapshotResponse, type TemplateFullDetailResponse,
+  type ProjectCommandResponse, type ProjectPresetApplicationSnapshotResponse, type TemplateFullDetailResponse, type ReviewRoundDto,
   type TemplateLibraryCommandResponse, type TemplateListResponse,
 } from '../../src/protocol';
 import { startTestBackend } from '../support/backend';
@@ -21,9 +21,15 @@ const packageId = 'demo.local-mcp';
 const exportId = 'demo-mcp';
 const sample = { width: 320, height: 180, timeUs: '500000', renderBackend: 'gpu' };
 
-async function packEffect(cwd: string) {
-  const run = promisify(execFile);
-  const cli = cliPath ? resolve(cliPath) : 'mkfx';
+const run = promisify(execFile);
+const cli = cliPath ? resolve(cliPath) : 'mkfx';
+
+async function packEffect(cwd: string, output: string) {
+  await run(cli, ['pack', 'DemoMcp', '--strict', '-o', output], { cwd, timeout: 60_000, windowsHide: true });
+  return readFile(join(cwd, output, 'DemoMcp.mkfx'));
+}
+
+async function initEffect(cwd: string) {
   const options = { cwd, timeout: 60_000, windowsHide: true };
   try {
     await run(cli, ['init', 'DemoMcp', '--template', 'visual', '--id', packageId], options);
@@ -31,8 +37,64 @@ async function packEffect(cwd: string) {
     if (!cliPath && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
   }
-  await run(cli, ['pack', 'DemoMcp', '--strict', '-o', 'dist'], options);
-  return readFile(join(cwd, 'dist', 'DemoMcp.mkfx'));
+  return packEffect(cwd, 'dist');
+}
+
+async function changeSource(cwd: string) {
+  const path = join(cwd, 'DemoMcp', 'package', 'src', 'DemoMcp.cs');
+  const source = await readFile(path, 'utf8');
+  const modified = source.replace('-data.LiftPx * envelope', '-(data.LiftPx + 26.0) * envelope');
+  expect(modified).not.toBe(source);
+  await writeFile(path, modified);
+  await run(cli, ['refresh', 'DemoMcp'], { cwd, timeout: 60_000, windowsHide: true });
+  return packEffect(cwd, 'revised');
+}
+
+type Round = { bindingId: string; roundId: string; expectedRevision: string };
+
+async function compilePackage(remote: ReturnType<typeof agent>, round: Round, version: string, bytes: Buffer) {
+  const { bindingId } = round;
+  const upload = { ...round, fileName: 'DemoMcp.mkfx' };
+  const first = { ...upload, operationId: version + '-import-start', base64: bytes.subarray(0, 1024).toString('base64'), final: false };
+  const partial = await remote.invoke('mako_asset_import', first);
+  expect(partial.offset).toBe(1024);
+  expect(await remote.invoke('mako_asset_import', first)).toEqual(partial);
+  const asset: AssetResponse = await remote.invoke('mako_asset_import', {
+    ...upload, operationId: version + '-import-finish', uploadId: partial.uploadId, offset: partial.offset,
+    base64: bytes.subarray(partial.offset).toString('base64'),
+  });
+  expect(asset).toMatchObject({ size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
+  const packageAssetId = asset.assetId;
+  const inspected: EffectPackageInspectResponse = await remote.invoke('mako_mkfx_inspect', { bindingId, packageAssetId });
+  expect(inspected).toMatchObject({ structureValid: true, packageId, reference: { kind: 'asset', packageAssetId } });
+  expect(inspected.exports.some(e => e.id === exportId)).toBe(true);
+  const compiled = await remote.invoke('mako_compile', { ...round, operationId: version + '-compile', packageAssetId, exportId });
+  expect(compiled).toMatchObject({ succeeded: true, stale: false });
+  return inspected;
+}
+
+async function publish(gui: MakoClient, id: string, remote: ReturnType<typeof agent>, round: Round, summary: string) {
+  await remote.invoke('mako_round_publish', {
+    ...round, operationId: 'publish-' + round.roundId, renderBackend: 'gpu', summary,
+  });
+  const ready = await vi.waitUntil(async () => {
+    const entry = (await gui.collaboration.read(id)).rounds.find(r => r.roundId === round.roundId);
+    if (entry?.state === 'failed') throw new Error(entry.error);
+    return entry?.state === 'pending' && entry;
+  }, { timeout: 120_000, interval: 500 });
+  expect(ready.projectRevision).toBe(round.expectedRevision);
+  expect(ready.film).toMatchObject({ frameCount: 48, fpsNumerator: 24, fpsDenominator: 1, hasAudio: true });
+  return ready;
+}
+
+async function filmFrame(remote: ReturnType<typeof agent>, bindingId: string, review: ReviewRoundDto) {
+  const { artifactId, sha256, width, height } = review.film!;
+  const frame = await remote.frame('mako_review_frame', { bindingId, roundId: review.roundId, artifactId, frameIndex: 12 });
+  expect(frame).toMatchObject({
+    artifactId, sha256, frameIndex: 12, timeUs: sample.timeUs, projectRevision: review.projectRevision,
+    pngWidth: width, pngHeight: height,
+  });
+  return frame.pngSha256;
 }
 
 async function createTimedProject(client: MakoClient) {
@@ -54,7 +116,7 @@ async function createTimedProject(client: MakoClient) {
   return { id, revision: timing.projectRevision };
 }
 
-it('本机 Agent 从 CLI 样包制作模板，预演、应用、替换并显式更新后同帧复核和验证', async ctx => {
+it('本机 Agent 用 CLI 制作模板，按已提交的审片意见改源码，重打包更新后对比两轮固定成片', async ctx => {
   const backend = await startTestBackend('mcp-authoring');
   let client: MakoClient | undefined;
   try {
@@ -63,7 +125,7 @@ it('本机 Agent 从 CLI 样包制作模板，预演、应用、替换并显式�
     const gpu = backends.some(b => b.renderBackend === 'gpu' && b.available);
     if (!gpu && !cliPath) return ctx.skip('SDK v2 预演需要 GPU');
     expect(gpu, '显式请求真实 CLI 联调时需要 GPU').toBe(true);
-    const bytes = await packEffect(backend.profile);
+    const bytes = await initEffect(backend.profile);
     if (!bytes) return ctx.skip('未安装 mkfx。可用 MAKO_MKFX_CLI 指定发布产物');
 
     const { id, revision } = await createTimedProject(client);
@@ -76,22 +138,7 @@ it('本机 Agent 从 CLI 样包制作模板，预演、应用、替换并显式�
     const { bindingId } = attached;
     const { roundId } = await remote.invoke('mako_round_begin', { bindingId, expectedRevision: revision, operationId: 'begin' });
     const round = { bindingId, roundId, expectedRevision: revision };
-    const upload = { ...round, fileName: 'DemoMcp.mkfx' };
-    const first = { ...upload, operationId: 'import-start', base64: bytes.subarray(0, 1024).toString('base64'), final: false };
-    const partial = await remote.invoke('mako_asset_import', first);
-    expect(partial.offset).toBe(1024);
-    expect(await remote.invoke('mako_asset_import', first)).toEqual(partial);
-    const asset: AssetResponse = await remote.invoke('mako_asset_import', {
-      ...upload, operationId: 'import-finish', uploadId: partial.uploadId, offset: partial.offset,
-      base64: bytes.subarray(partial.offset).toString('base64'),
-    });
-    expect(asset).toMatchObject({ size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
-    const packageAssetId = asset.assetId;
-    const inspected: EffectPackageInspectResponse = await remote.invoke('mako_mkfx_inspect', { bindingId, packageAssetId });
-    expect(inspected).toMatchObject({ structureValid: true, packageId, reference: { kind: 'asset', packageAssetId } });
-    expect(inspected.exports.some(e => e.id === exportId)).toBe(true);
-    const compiled = await remote.invoke('mako_compile', { ...round, operationId: 'compile', packageAssetId, exportId });
-    expect(compiled).toMatchObject({ succeeded: true, stale: false });
+    const inspected = await compilePackage(remote, round, 'original', bytes);
 
     const list = async (libraryId: string): Promise<TemplateListResponse> =>
       remote.invoke('mako_template_read', { bindingId, view: 'list', libraryId });
@@ -151,20 +198,21 @@ it('本机 Agent 从 CLI 样包制作模板，预演、应用、替换并显式�
     });
     expect(replaced.backupId).toBeTruthy();
     expect(replaced.revision).not.toBe(libraryRevision);
-    const opacity = async (expectedRevision: string) => {
+    const fixedRecipe = async (expectedRevision: string) => {
       const snapshot: ProjectPresetApplicationSnapshotResponse = await remote.invoke('mako_project_read', {
         bindingId, expectedRevision, view: 'snapshot', applicationId,
       });
-      return JSON.parse(snapshot.definition.effectRecipes[0]!.parametersJson).glowOpacity;
+      return snapshot.definition.effectRecipes[0]!;
     };
-    expect(await opacity(applied.projectRevision)).toBe(1);
+    expect(JSON.parse((await fixedRecipe(applied.projectRevision)).parametersJson).glowOpacity).toBe(1);
     const updated: ProjectCommandResponse = await remote.invoke('mako_edit', {
       ...next, operationId: 'update', edits: [{
         type: 'presetApplications.update', applicationId, templateLibraryId: libraryId, templateId, templateRevision: replaced.revision,
       }],
     });
     expect(updated.changed).toBe(true);
-    expect(await opacity(updated.projectRevision)).toBe(0);
+    const initialRecipe = await fixedRecipe(updated.projectRevision);
+    expect(JSON.parse(initialRecipe.parametersJson).glowOpacity).toBe(0);
     expect(await frame(updated.projectRevision)).not.toBe(before);
 
     const { jobId } = await remote.invoke('mako_validate', {
@@ -176,10 +224,62 @@ it('本机 Agent 从 CLI 样包制作模板，预演、应用、替换并显式�
     }, { timeout: 90_000, interval: 500 });
     expect(result.job).toMatchObject({ state: 'succeeded', validationResult: { passed: true, opaqueFrames: 2, transparentFrames: 2 } });
     expect(result.page).toBeDefined();
+
+    const firstRound = { ...round, expectedRevision: updated.projectRevision };
+    const firstFilm = await publish(client, id, remote, firstRound, '使用本轮制作的效果包，关闭辉光。');
+    const firstPng = await filmFrame(remote, bindingId, firstFilm);
+    const feedback = '保留现有参数，唱到每个字时比现在多上移 26 像素。';
+    const draft = await client.collaboration.change(id, {
+      roundId, action: 'draft', expectedReviewRevision: firstFilm.reviewRevision, notes: [], feedback,
+    });
+    await client.collaboration.change(id, {
+      roundId, action: 'submit', expectedReviewRevision: draft.rounds[0]!.reviewRevision,
+    });
+    const submitted = await remote.invoke('mako_review_read', { bindingId, roundId });
+    expect(submitted).toMatchObject({ state: 'submitted', feedback, notes: [] });
+    const second = await remote.invoke('mako_round_begin', {
+      bindingId, operationId: 'second', expectedRevision: updated.projectRevision, parentRoundId: roundId,
+      submittedReviewRevision: submitted.submittedReviewRevision,
+    });
+    const secondRound = { ...firstRound, roundId: second.roundId };
+    const revised = await compilePackage(remote, secondRound, 'revised', await changeSource(backend.profile));
+    expect(revised.packageRevision).not.toBe(inspected.packageRevision);
+
+    // 两轮送审保持同一模板、参数和应用，只切换包的源码修订。
+    const revisedDefinition: FullTemplateDefinition = {
+      ...replacement, packages: [revised.reference],
+      effectRecipes: replacement.effectRecipes.map(recipe => ({ ...recipe, revision: revised.packageRevision })),
+    };
+    const savedAgain = await remote.invoke('mako_template_write', {
+      ...secondRound, operationId: 'replace-source', libraryRevision: replaced.revision,
+      command: { type: 'replace', templateId, definitionFormat: 'full', definition: revisedDefinition },
+    });
+    expect(savedAgain.backupId).toBeTruthy();
+    expect(savedAgain.revision).not.toBe(replaced.revision);
+    expect(await fixedRecipe(updated.projectRevision)).toEqual(initialRecipe);
+    const changed: ProjectCommandResponse = await remote.invoke('mako_edit', {
+      ...secondRound, operationId: 'update-source', edits: [{
+        type: 'presetApplications.update', applicationId, templateLibraryId: libraryId, templateId, templateRevision: savedAgain.revision,
+      }],
+    });
+    expect(changed.changed).toBe(true);
+    expect(await fixedRecipe(changed.projectRevision)).toMatchObject({
+      revision: revised.packageRevision, parametersJson: initialRecipe.parametersJson,
+    });
+    const secondFilm = await publish(client, id, remote,
+      { ...secondRound, expectedRevision: changed.projectRevision }, '调整效果包内的上移动画，模板参数保持不变。');
+    expect(secondFilm.parentRoundId).toBe(roundId);
+    expect(secondFilm.film!.artifactId).not.toBe(firstFilm.film!.artifactId);
+    expect(await filmFrame(remote, bindingId, secondFilm)).not.toBe(firstPng);
+    expect(await filmFrame(remote, bindingId, firstFilm)).toBe(firstPng);
+    const final = await client.collaboration.change(id, {
+      action: 'approve', roundId: second.roundId, expectedReviewRevision: secondFilm.reviewRevision,
+    });
+    expect(final.rounds.map(r => r.state)).toEqual(['approved', 'submitted']);
     await remote.invoke('mako_detach', { bindingId });
     expect((await client.mcp.status()).grants).toEqual([]);
   } finally {
     client?.dispose();
     await backend.stop();
   }
-}, 180_000);
+}, 360_000);

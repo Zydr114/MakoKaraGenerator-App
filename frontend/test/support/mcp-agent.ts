@@ -40,16 +40,20 @@ export function agent({ endpoint, token }: McpCreateGrantResponse, timeoutMs = 1
     async invoke(name: string, args: object = {}) {
       return (await call(name, args)).structuredContent;
     },
-    async frame(name: 'mako_frame' | 'mako_template_preview', args: object) {
+    async frame(name: 'mako_frame' | 'mako_template_preview' | 'mako_review_frame', args: object) {
       const result = await call(name, args);
       const block = result.content.find((part: { type: string }) => part.type === 'image');
       expect(block?.mimeType).toBe('image/png');
       const png = Buffer.from(block.data, 'base64');
       expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
-      expect(createHash('sha256').update(png).digest('hex')).toBe(result.structuredContent.sha256);
-      expect(png.readUInt32BE(16)).toBe(result.structuredContent.width);
-      expect(png.readUInt32BE(20)).toBe(result.structuredContent.height);
-      return result.structuredContent;
+      const pngSha256 = createHash('sha256').update(png).digest('hex');
+      const pngWidth = png.readUInt32BE(16);
+      const pngHeight = png.readUInt32BE(20);
+      // 审片的 sha256 属于固定视频。独立计算解码后 PNG 的指纹，避免拿容器差异当成画面变化。
+      if (name !== 'mako_review_frame') {
+        expect(result.structuredContent).toMatchObject({ sha256: pngSha256, width: pngWidth, height: pngHeight });
+      }
+      return { ...result.structuredContent, pngSha256, pngWidth, pngHeight };
     },
   };
 }

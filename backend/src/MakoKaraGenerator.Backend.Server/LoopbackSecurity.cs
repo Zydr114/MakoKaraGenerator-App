@@ -60,12 +60,13 @@ internal sealed class LoopbackSecurity : IDisposable
         stream.Flush(flushToDisk: true);
     }
 
-    public bool IsAllowed(HttpContext context, out bool originAllowed)
+    public bool IsAllowed(HttpContext context, out bool originAllowed, bool mcp = false)
     {
         originAllowed = false;
         if (context.Connection.LocalIpAddress is not { } local || !IPAddress.IsLoopback(local)
             || context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote)
-            || !_authorities.Contains(context.Request.Host.Value ?? string.Empty)) return false;
+            || (mcp ? context.Request.Host != new HostString("127.0.0.1", context.Connection.LocalPort)
+                    : !_authorities.Contains(context.Request.Host.Value ?? string.Empty))) return false;
         string[] origins = context.Request.Headers.Origin.ToArray()!;
         if (origins.Length == 0) return true;
         if (origins.Length != 1 || string.IsNullOrEmpty(origins[0]) || !_origins.Contains(origins[0])) return false;

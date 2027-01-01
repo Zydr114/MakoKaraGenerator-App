@@ -53,7 +53,7 @@ import {
 import { TimelineHeight } from './timeline-size';
 import type { TimelineBandFocus } from './track-navigation';
 import { timelineSize } from '../workspace/layout-prefs';
-import { TimelineMinimap } from './TimelineMinimap';
+import { TimelineMinimap, type AnnotationMarker } from './TimelineMinimap';
 import { TimelineToolbar } from './TimelineToolbar';
 
 export type TimelineBand = StageBand;
@@ -67,6 +67,7 @@ const DEFAULT_SPAN_US = 12_000_000;
 const lastView = new WeakMap<AudioController, { viewport: RefObject<Viewport>; follow: RefObject<PlayheadFollowState> }>();
 
 export const Timeline = memo(function Timeline(props: {
+  annotationMarkers?: readonly AnnotationMarker[] | undefined;
   page: 'lyrics' | 'orchestration' | 'appearance' | 'picture';
   audio: AudioController;
   session: EditorSession;
@@ -532,6 +533,7 @@ export const Timeline = memo(function Timeline(props: {
         <div className="timeline-track-head">
           <div className="timeline-overview-label">总览</div>
           <TimelineMinimap
+            annotationMarkers={props.annotationMarkers}
             height={minimapHeight}
             durationUs={audioState.durationUs}
             viewport={viewport}

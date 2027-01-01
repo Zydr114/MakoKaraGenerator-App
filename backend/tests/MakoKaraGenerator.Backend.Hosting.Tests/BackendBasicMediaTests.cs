@@ -74,6 +74,29 @@ public sealed class BackendBasicMediaTests
         Assert.False(f.Resources.TryGetAuthorized("a", third.AssetId, out _));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task 委托替换或清除音轨在准备期间暂停后拒绝且释放候选峰值(bool clear)
+    {
+        using Fixture f = new();
+        var session = await f.Create();
+        var before = session.Workspace.Project;
+        ProjectCommandDto command = clear ? new ClearProjectAudioCommandDto()
+            : new ReplaceProjectAudioAssetCommandDto((await f.Upload(2)).AssetId);
+        bool authorized = true;
+        f.Registry.BasicAudioPreparationCheckpoint = () => { authorized = false; return Task.CompletedTask; };
+        ProjectCommandRequest request = new("0", command, "delegation", "host", f.Clock.GetUtcNow().AddMinutes(1));
+        var first = await f.Registry.ExecuteDelegatedEditsAsync("a", session.ProjectSessionId, request, () => authorized);
+        Assert.False(authorized);
+        Assert.Equal(BackendErrorCode.UnauthorizedClient, first.Error!.Code);
+        var retry = await f.Registry.ExecuteDelegatedEditsAsync("a", session.ProjectSessionId, request, () => true);
+        Assert.Equal(first.Error, retry.Error);
+        Assert.Same(before, session.Workspace.Project);
+        Assert.Equal(1, f.Cache.EntryCount);
+        Assert.Equal(0, session.Workspace.History.UndoCount);
+    }
+
     [Fact]
     public async Task 准备后固定资源损坏拒绝且候选lease和峰值释放并完整保旧音轨分析输出时长历史()
     {

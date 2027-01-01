@@ -13,6 +13,20 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 public sealed partial class BackendAnalysisAdoptionTests
 {
     [Fact]
+    public async Task 委托采用分析在真实写入前必须再次通过授权()
+    {
+        await using Fixture f = new();
+        ProjectSession project = await f.Project();
+        JobResponse job = await f.Complete(project);
+        ProjectCommandDto command = new("audio.analysis.apply", AnalysisJobId: job.JobId);
+        var result = await f.Registry.ExecuteDelegatedEditsAsync("a", project.ProjectSessionId, f.Request("0", command), () => false);
+        Assert.Equal(BackendErrorCode.UnauthorizedClient, result.Error!.Code);
+        Assert.Null(Workspace(project).Project.AudioAnalysis);
+        Assert.Equal(0, Workspace(project).History.UndoCount);
+        Assert.True((await f.Registry.ExecuteDelegatedEditsAsync("a", project.ProjectSessionId, f.Request("0", command), () => true)).Accepted);
+    }
+
+    [Fact]
     public async Task 新建固定音频身份且采用允许歌词编辑后明确提交一次历史并发布摘要()
     {
         await using Fixture f = new(); ProjectSession project = await f.Project(); ProjectWorkspace workspace = Workspace(project);

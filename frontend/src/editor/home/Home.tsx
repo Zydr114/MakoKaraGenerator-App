@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { FileAccess, ProjectContainerPeekDto, ProjectPathGrantResponse, ProjectSessionSummary, RecentProjectEntryDto, RecentProjectsResponse } from '../../protocol';
 import { client } from '../connection';
 import { t, useI18n } from '../i18n';
@@ -34,6 +34,8 @@ export function Home(props: {
   ready: boolean;
   current: EditorSession | null;
   notice?: string | null;
+  requestedAction?: 'new' | 'open' | 'recent' | 'recover' | 'close' | undefined;
+  onRequestHandled?: () => void;
   onEnter: (session: EditorSession, page?: 'picture') => void;
   onResume: () => void;
 }) {
@@ -127,6 +129,17 @@ export function Home(props: {
       if (grant) await openGranted(grant, access);
     }, tr('home.busy.pickingProject'));
   };
+
+  const handling = useRef(false);
+  useEffect(() => {
+    if (!props.requestedAction) { handling.current = false; return; }
+    if (handling.current || disabled || props.current) return;
+    handling.current = true;
+    props.onRequestHandled?.();
+    // The home page already lists recent projects. Only an explicit user click may select one.
+    if (props.requestedAction === 'recover' || (desktop && props.requestedAction === 'new')) setDialog(props.requestedAction);
+    if (desktop && props.requestedAction === 'open') void pickOpen('archive', 'readWrite');
+  }, [props.requestedAction, props.current, disabled, desktop, props.onRequestHandled, pickOpen]);
 
   const openRecent = (entry: RecentProjectEntryDto, access: FileAccess = 'readWrite') => {
     if (!entry.peek.exists) return;

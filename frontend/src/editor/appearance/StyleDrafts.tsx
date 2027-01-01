@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { CommitDraftProvider, useCommitDraftScope, type CommitDraft } from '../ui/commit-drafts';
+import { ProjectCommitDraftProvider, useCommitDraftScope } from '../ui/commit-drafts';
 import type { AppearanceStore, SelectionStyleState } from './appearance-store';
 
 type MixedDraft = { value: unknown };
@@ -16,28 +16,24 @@ function replaceDraft<T>(drafts: Record<string, T>, key: string, draft: T | null
   return next;
 }
 
-/** 详细参数和联动面板会重排、卸载字段。草稿跟随当前选区与工程修订，主题和分组不参与身份。 */
+/** 详细参数和联动面板会重排、卸载字段。草稿跟随当前选区与本地撤销历史，主题和分组不参与身份。 */
 export function StyleDrafts({ store, styles, children }: {
   store: AppearanceStore;
   styles: SelectionStyleState;
   children: ReactNode;
 }) {
   const target = styles.dataKey ?? styles.key;
-  const revision = styles.revision;
-  const fresh = () => ({ store, target, revision, inputs: {} as Record<string, CommitDraft>, mixed: {} as MixedDrafts });
+  const history = store.historyRevision;
+  const fresh = () => ({ store, target, history, mixed: {} as MixedDrafts });
   const [state, update] = useState(fresh);
-  // 读取新目标时旧表单会暂时保留。修订变化时清空输入，但不重挂整张表单，避免正常提交后丢焦点。
-  if (state.store !== store || state.target !== target || state.revision !== revision) update(fresh());
+  if (state.store !== store || state.target !== target || state.history !== history) update(fresh());
 
-  return <CommitDraftProvider entries={state.inputs}
-    set={(key, draft) => update(previous => ({ ...previous, inputs: replaceDraft(previous.inputs, key, draft) }))}
-    clear={prefix => update(previous => ({ ...previous,
-      inputs: Object.fromEntries(Object.entries(previous.inputs).filter(([key]) => !key.startsWith(prefix))) }))}>
+  return <ProjectCommitDraftProvider owner={store} target={target} history={history}>
     <MixedContext value={{ drafts: state.mixed, set: (key, draft) =>
       update(previous => ({ ...previous, mixed: replaceDraft(previous.mixed, key, draft) })) }}>
       {children}
     </MixedContext>
-  </CommitDraftProvider>;
+  </ProjectCommitDraftProvider>;
 }
 
 /** 统一多选值之前，已编辑的复合值与仍在输入的原文都属于同一属性。取消时一并丢弃。 */

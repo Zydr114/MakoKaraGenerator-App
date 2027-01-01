@@ -383,8 +383,10 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
     }
 
     private async Task<BackendPreviewInputCaptureResult> CompleteCaptureAsync(BackendPreviewInputCaptureResult captured,
-        IDisposable? reservation, bool transparentOutput = false, PreviewScriptPreparation? scripts = null)
+        IDisposable? reservation, bool transparentOutput = false, PreviewScriptPreparation? scripts = null,
+        CancellationToken cancellationToken = default)
     {
+        var token = cancellationToken.CanBeCanceled ? cancellationToken : _shutdown.Token;
         BackendPreparedProjectRuntimeInput? prepared = null;
         using BackendProjectRuntimeInputLease? runtimeLease = captured.RuntimeInput;
         try
@@ -399,7 +401,7 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
             // 透明预览不读背景：媒体依赖固定为透明无媒体输入，与透明导出一致。
             runtimeLease.TransparentOutput = transparentOutput;
             scripts?.Start(captured.Input.Snapshot);
-            var result = await runtimeLease.PrepareAsync(_shutdown.Token).ConfigureAwait(false);
+            var result = await runtimeLease.PrepareAsync(token).ConfigureAwait(false);
             if (!result.Accepted) return new(null, result.Error);
             prepared = result.Response!;
             string profile = prepared.SourceProfile;
@@ -407,9 +409,9 @@ internal sealed partial class PreviewBackendService : IAsyncDisposable
                 return new(null, new(BackendErrorCode.PreviewUnavailable, "当前预览部署未公布所选来源能力。", "worker", FailureCode: "WorkerRuntimeInputProfileMismatch"));
             // A delta has the same profile as its admitted basis. Recheck on the actual bound worker before open.
             if (!prepared.IsPreviewDelta && captured.Input!.Factory is IBackendPreviewProfileCapability capability
-                && await capability.EnsureProfileAsync(profile, _shutdown.Token).ConfigureAwait(false) is { } capabilityError)
+                && await capability.EnsureProfileAsync(profile, token).ConfigureAwait(false) is { } capabilityError)
                 return new(null, capabilityError);
-            _shutdown.Token.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
             IRenderFrameSessionFactory fixedFactory = captured.Input.Factory;
             if (profile == ProjectRuntimeInputWorkerContract.Profile)
             {

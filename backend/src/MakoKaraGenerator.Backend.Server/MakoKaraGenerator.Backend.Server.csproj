@@ -16,12 +16,20 @@
     <MakoMediaPresentationEnabled Condition="'$(MakoMediaPresentationEnabled)' == ''">true</MakoMediaPresentationEnabled>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../web/openapi.json" LogicalName="MakoKaraGenerator.Backend.Server.openapi.json" />
+    <EmbeddedResource Include="Mcp/skills/makokara/SKILL.md" LogicalName="makokara/SKILL.md" />
+    <EmbeddedResource Include="Mcp/skills/makokara/references/*.md" LogicalName="makokara/references/%(Filename)%(Extension)" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <None Update="Mcp/ModelContextProtocol-LICENSE.txt" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" TargetPath="notices/ModelContextProtocol-LICENSE.txt" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Contracts/MakoKaraGenerator.Backend.Contracts.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Hosting/MakoKaraGenerator.Backend.Hosting.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Rendering/MakoKaraGenerator.Backend.Rendering.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Rendering.Skia/MakoKaraGenerator.Backend.Rendering.Skia.csproj" />
+    <ProjectReference Include="../MakoKaraGenerator.Scripting.Abstractions/MakoKaraGenerator.Scripting.Abstractions.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Runtime.Hosting/MakoKaraGenerator.Runtime.Hosting.csproj" />
   </ItemGroup>
   <Import Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Project="../../build/MakoMediaEnvelope.Native.targets" />
   <Import Project="../../build/MakoMediaPresentation.Native.targets" />
+  <Import Project="../Shared/SdkApi/SdkApi.targets" />
 </Project>

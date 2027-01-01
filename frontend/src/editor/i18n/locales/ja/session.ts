@@ -52,6 +52,7 @@ export const sessionJa: Record<keyof typeof sessionZhCN, string> = {
   'session.files.opening': '{path} を開いています',
   'session.files.openingReadOnly': '{path} を読み取り専用で開いています',
   'session.files.saving': '保存中',
+  'session.files.saveProjectChanged': 'プロジェクトが変更されました。内容を確認してから再度保存してください。',
   'session.files.closing': '閉じています',
   'session.files.jobProgress': '{kind}：{state}',
   'session.files.outcomeUnknown': '結果不明：しばらくしてからプロジェクトの状態を確認してください。',

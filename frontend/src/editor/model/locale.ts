@@ -106,6 +106,7 @@ const modelZhCN = {
   'model.recovery.yearMonthDay': '{year}年{month}月{day}日 {time}',
   'model.recovery.hasOriginalPath': '记得原来的保存位置',
   'model.recovery.noOriginalPath': '还没有保存位置',
+  'model.recovery.agentCheckpoint': 'Agent 轮前恢复点 · 可反复打开独立副本',
 } as const;
 
 export type ModelMessageKey = keyof typeof modelZhCN;
@@ -119,6 +120,7 @@ const modelEn: Record<ModelMessageKey, string> = {
   'model.recovery.yearMonthDay': '{year}/{month}/{day} {time}',
   'model.recovery.hasOriginalPath': 'Original save path remembered',
   'model.recovery.noOriginalPath': 'No save path yet',
+  'model.recovery.agentCheckpoint': 'Agent pre-round checkpoint · Openable repeatedly as copy',
 };
 
 const modelJa: Record<ModelMessageKey, string> = {
@@ -130,6 +132,7 @@ const modelJa: Record<ModelMessageKey, string> = {
   'model.recovery.yearMonthDay': '{year}年{month}月{day}日 {time}',
   'model.recovery.hasOriginalPath': '元の保存先を記憶しています',
   'model.recovery.noOriginalPath': '保存先がまだありません',
+  'model.recovery.agentCheckpoint': 'Agent 編集前復元ポイント · 独立コピーとして何度でも開けます',
 };
 
 export const MODEL_CATALOGS: Record<Locale, Record<ModelMessageKey, string>> = {

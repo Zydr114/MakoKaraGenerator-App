@@ -52,6 +52,7 @@ export const sessionEn: Record<keyof typeof sessionZhCN, string> = {
   'session.files.opening': 'Opening {path}',
   'session.files.openingReadOnly': 'Opening {path} (read-only)',
   'session.files.saving': 'Saving',
+  'session.files.saveProjectChanged': 'The project has changed. Please review before saving again.',
   'session.files.closing': 'Closing',
   'session.files.jobProgress': '{kind}: {state}',
   'session.files.outcomeUnknown': 'Outcome unknown: please check the project status shortly.',

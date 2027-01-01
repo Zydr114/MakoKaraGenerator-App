@@ -47,6 +47,8 @@ export const uiJa: Record<keyof typeof uiZhCN, string> = {
   'ui.dialogs.reorderKeepOriginal': '各単位の元の時間を維持',
   'ui.dialogs.required': '空にはできません',
   'ui.toast.close': '通知を閉じる',
+  'ui.field.commit.conflict': 'この項目は変更されています。Enter で下書きを適用、Esc で最新の値を使用します。',
+  'ui.field.commit.retry': '保存できませんでした。Enter で再試行、Esc で下書きを破棄します。',
   'ui.field.number.invalid': '数値を入力してください。',
   'ui.field.number.integer': '整数を入力してください。',
   'ui.field.number.greaterThan': '{value} より大きくしてください。',

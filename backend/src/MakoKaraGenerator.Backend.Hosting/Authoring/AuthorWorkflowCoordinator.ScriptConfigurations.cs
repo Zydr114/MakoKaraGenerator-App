@@ -49,8 +49,13 @@ internal sealed partial class AuthorWorkflowCoordinator
         finally { EndOperation(); }
     }
 
-    internal async Task<BackendOperationResult<ScriptConfigurationCommandResponse>> ExecuteScriptConfigurationCommandAsync(
+    internal Task<BackendOperationResult<ScriptConfigurationCommandResponse>> ExecuteScriptConfigurationCommandAsync(
         string clientId, ScriptConfigurationCommandRequest request, CancellationToken cancellationToken = default)
+        => ExecuteScriptConfigurationCommandAsync(clientId, request, null, null, cancellationToken);
+
+    internal async Task<BackendOperationResult<ScriptConfigurationCommandResponse>> ExecuteScriptConfigurationCommandAsync(
+        string clientId, ScriptConfigurationCommandRequest request, ScriptConfiguration? restoreSource,
+        Func<ScriptConfiguration?, Task<BackendErrorResponse?>>? beforeCommit, CancellationToken cancellationToken)
     {
         if (_scriptConfigurations is null) return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.TaskUnavailable, "脚本配置库尚未配置。", "scriptConfigurations");
         if (request is null || request.Metadata is null || string.IsNullOrWhiteSpace(request.ExpectedRevision) || request.Command is null)
@@ -82,7 +87,7 @@ internal sealed partial class AuthorWorkflowCoordinator
                         if (index < 0) return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.ResourceNotFound, "配置不存在。", "configurationId");
                         items[index] = await ResolveInput(clientId, id, replace.Configuration, CancellationToken.None); break;
                     case ScriptConfigurationCopyCommandDto copy:
-                        var source = items.FirstOrDefault(x => x.Id == copy.ConfigurationId);
+                        var source = restoreSource ?? items.FirstOrDefault(x => x.Id == copy.ConfigurationId);
                         if (source is null) return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.ResourceNotFound, "配置不存在。", "configurationId");
                         id = "configuration-" + Guid.NewGuid().ToString("N"); items.Add(ScriptConfiguration.Create(id, copy.Name, source.Package, source.ExportId, source.Parameters, source.Target, source.ReadScope, source.BranchInput, source.FixedSeed, source.OverlayLayer)); break;
                     case ScriptConfigurationRenameCommandDto rename:
@@ -96,6 +101,14 @@ internal sealed partial class AuthorWorkflowCoordinator
                     default: return ScriptConfigurationReject<ScriptConfigurationCommandResponse>(BackendErrorCode.InvalidRequest, "未知配置命令。", "command.type");
                 }
                 bool changed = !current.Configurations.SequenceEqual(items);
+                if (beforeCommit is not null)
+                {
+                    var previous = changed && request.Command is ScriptConfigurationReplaceCommandDto or
+                        ScriptConfigurationRenameCommandDto or ScriptConfigurationDeleteCommandDto
+                        ? current.Configurations.Single(x => x.Id == id) : null;
+                    if (await beforeCommit(previous).ConfigureAwait(false) is { } conflict)
+                        return BackendOperationResult<ScriptConfigurationCommandResponse>.Rejected(conflict);
+                }
                 var saved = changed ? await _scriptConfigurations.SaveAsync(current.Revision, items, CancellationToken.None).ConfigureAwait(false) : current;
                 return BackendOperationResult<ScriptConfigurationCommandResponse>.Success(new(RevisionText(current.Revision), RevisionText(saved.Revision), changed, id));
             }

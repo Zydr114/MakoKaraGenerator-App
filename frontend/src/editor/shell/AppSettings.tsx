@@ -5,7 +5,9 @@ import { LOCALES, LOCALE_LABELS, useI18n, type Locale, type MessageKey, type Mes
 import { timingKeyLabels } from '../lyrics/timing-keymap';
 import { loadTimingPreferences, type TimingActionId } from '../phonetics/timing-preferences';
 import { marketSourcesStore } from '../market/market-sources';
-import { errorText } from '../session/editor-session';
+import { AgentSettings } from '../collaboration/AgentSettings';
+import type { McpGrantStore } from '../collaboration/mcp-grants';
+import { errorText, type EditorSession } from '../session/editor-session';
 import { normalizeSeed, type ColorRole } from '../theme/colors';
 import { schemeSwatches, skinPreview } from '../theme/scheme';
 import { SKIN_IDS, SKINS, isSkinId } from '../theme/skin';
@@ -59,7 +61,7 @@ function currentShortcuts(legacyEnabled: boolean, t: (key: MessageKey, params?: 
   ];
 }
 
-export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
+export type AppSettingsTab = 'appearance' | 'market' | 'agent' | 'shortcuts';
 
 /**
  * 应用设置（界面改版 §2.5）：右侧面板，另有“关于”。改动立即生效，记在本机，不需要工程。
@@ -67,6 +69,8 @@ export type AppSettingsTab = 'appearance' | 'market' | 'shortcuts';
  */
 export function AppSettings(props: {
   open: boolean;
+  session?: EditorSession | null;
+  mcp?: McpGrantStore | null;
   initialTab?: AppSettingsTab | undefined;
   legacyEnabled: boolean;
   onLegacyChange: (enabled: boolean) => void;
@@ -95,6 +99,7 @@ export function AppSettings(props: {
             options={[
               { value: 'appearance', label: t('shell.settings.tab.appearance'), icon: 'palette' },
               { value: 'market', label: t('shell.settings.tab.market'), icon: 'deployed_code' },
+              { value: 'agent', label: t('shell.settings.tab.agent'), icon: 'link' },
               { value: 'shortcuts', label: t('shell.settings.tab.shortcuts'), icon: 'keyboard' },
             ]}
           />
@@ -111,7 +116,15 @@ export function AppSettings(props: {
           <Switch label={t('shell.settings.enableLegacy')} checked={props.legacyEnabled} onChange={props.onLegacyChange}
             description={t('shell.settings.enableLegacyDesc')} />
         </section>
-      </> : tab === 'market' ? <MarketSettings /> : <Shortcuts legacyEnabled={props.legacyEnabled} />}
+      </> : tab === 'market' ? <MarketSettings /> : tab === 'agent' ? (
+        props.session && props.mcp
+          ? <AgentSettings key={props.session.projectSessionId} store={props.mcp} session={props.session} />
+          : <section className="sset">
+              <h4>{t('shell.settings.agent.title')}</h4>
+              <p>{!props.session ? t('shell.settings.agent.openProjectFirst')
+                : props.session.supports('mcp.grants') ? t('shell.settings.agent.waitingReconnect') : t('shell.settings.agent.unsupported')}</p>
+            </section>
+      ) : <Shortcuts legacyEnabled={props.legacyEnabled} />}
     </Sheet>
   );
 }

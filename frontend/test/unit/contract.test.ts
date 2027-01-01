@@ -28,6 +28,7 @@ import {
   revision,
   type BasicLayoutCommandResult,
   type BasicLayoutFields,
+  type CollaborationResponse,
   type EditableLyricLine,
   type EditableLyricToken,
   type ExportEncodingOptions,
@@ -36,6 +37,12 @@ import {
   type ExportJobInputSnapshot,
   type LyricBranchSummary,
   type LyricParagraphSettings,
+  type McpCreateGrantRequest,
+  type McpCreateGrantResponse,
+  type McpGrantDto,
+  type McpPauseRequest,
+  type McpUserResponseRequest,
+  type McpStatusResponse,
   type MotionBlurSettings,
   type OrchestrationProgram,
   type PerformersReadModel,
@@ -52,6 +59,8 @@ import {
   type ProjectEditCommand,
   type PreviewRenderBackendInput,
   type RenderBackendsResponse,
+  type ReviewChangeRequest,
+  type ReviewNoteDto,
   type RubyAlignment,
   type TimingStatus,
 } from '../../src/protocol';
@@ -104,6 +113,205 @@ describe('冻结合同', () => {
       expect(createHash('sha256').update(readFileSync(local)).digest('hex'), name).toBe(sha);
     }
     expect(OPENAPI_PATH).toBe(fileURLToPath(new URL('openapi.json', contractDir)));
+  });
+});
+
+describe('MCP 工程授权合同（1.96.0）', () => {
+  const grant: McpGrantDto = {
+    grantId: 'grant-example', projectSessionId: 'project-example', allowEdit: false, attached: false,
+    expiresAtUtc: '2027-01-01T04:00:00Z', checkpointCount: 0, paused: false, local: false, allowLibrary: false, allowSave: false, allowNetwork: false, allowImportDirectory: false,
+  };
+
+  it('本机导入目录只接受专用句柄，授予编辑后可用且摘要不泄露句柄', () => {
+    const importDirectoryHandleId = 'mcp-dir-' + 'a'.repeat(32);
+    const input: McpCreateGrantRequest = {
+      projectSessionId: grant.projectSessionId, allowEdit: true, importDirectoryHandleId,
+      metadata: { requestId: 'upload-1', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+    };
+    expect(contract.validateNamed('McpCreateGrantRequest', input)).toEqual([]);
+    for (const extra of [{ allowEdit: false }, { importDirectoryHandleId: '/home' }, { importDirectoryHandleId: 'handle-1' }])
+      expect(contract.validateNamed('McpCreateGrantRequest', { ...input, ...extra })).not.toEqual([]);
+    const active = { ...grant, allowImportDirectory: true, allowEdit: true };
+    expect(contract.validateNamed('McpGrantDto', active)).toEqual([]);
+    expect(contract.validateNamed('McpGrantDto', { ...active, allowEdit: false })).not.toEqual([]);
+    expect(contract.validateNamed('McpGrantDto', { ...active, importDirectoryHandleId })).not.toEqual([]);
+  });
+
+  it('接管请求只包含固定动作和工程修订，分享草稿要求库权限和完整确切标识', () => {
+    const path = '/api/v1/mcp/grants/grant-example/respond';
+    const pendingRequest = { requestId: 'request-1', action: 'shareDraft' as const, projectRevision: revision('2') };
+    const active: McpGrantDto = { ...grant, attached: true, allowEdit: true, allowLibrary: true, pendingRequest };
+    const answer: McpUserResponseRequest = {
+      pendingRequestId: pendingRequest.requestId, accept: true,
+      metadata: { requestId: 'gui-2', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+    };
+    expect(contract.findOperation('POST', path)?.operation).toMatchObject({
+      'x-capability': 'mcp.userRequests', 'x-receipt-location': 'metadata',
+      requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/McpUserResponseRequest' } } } },
+    });
+    expect(contract.validateNamed('McpGrantDto', active)).toEqual([]);
+    expect(contract.validateNamed('McpGrantDto', { ...active, allowLibrary: false })).not.toEqual([]);
+    for (const extra of [{ action: 'discard' }, { projectRevision: 2 }, { path: '/outside' }]) {
+      expect(contract.validateNamed('McpGrantDto', { ...active, pendingRequest: { ...pendingRequest, ...extra } })).not.toEqual([]);
+    }
+    const share = { ...answer, draftId: 'draft-' + 'a'.repeat(32), expectedDraftRevision: 'sha256:' + 'b'.repeat(64) };
+    expect(contract.validateNamed('McpUserResponseRequest', answer)).toEqual([]);
+    expect(contract.validateNamed('McpUserResponseRequest', share)).toEqual([]);
+    for (const invalid of [{ ...answer, draftId: share.draftId }, { ...share, accept: false }, { ...answer, action: 'open' }]) {
+      expect(contract.validateNamed('McpUserResponseRequest', invalid)).not.toEqual([]);
+    }
+  });
+
+  it('要求显式选择工程和编辑权限，调用者不能替换授权人', () => {
+    const request: McpCreateGrantRequest = {
+      projectSessionId: grant.projectSessionId, allowEdit: grant.allowEdit,
+      metadata: { requestId: 'r1', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+    };
+    expect(contract.findOperation('POST', '/api/v1/mcp/grants')?.operation).toMatchObject({
+      'x-capability': 'mcp.grants', 'x-receipt-location': 'metadata',
+      requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/McpCreateGrantRequest' } } } },
+    });
+    expect(contract.validateNamed('McpCreateGrantRequest', request)).toEqual([]);
+    const network = { ...request, allowEdit: true, allowNetwork: true };
+    expect(contract.validateNamed('McpCreateGrantRequest', network)).not.toEqual([]);
+    expect(contract.validateNamed('McpCreateGrantRequest', { ...network, allowLibrary: true })).toEqual([]);
+    const write = { ...request, allowEdit: true, allowSave: true, saveTargetHandleId: 'h' };
+    expect(contract.validateNamed('McpCreateGrantRequest', write)).toEqual([]);
+    expect(contract.validateNamed('McpCreateGrantRequest', { ...write, allowSave: false })).not.toEqual([]);
+    expect(contract.validateNamed('McpGrantDto', { ...grant, saveTargetHandleId: 'h' })).not.toEqual([]);
+    for (const invalid of [{ allowSave: true }, { port: 1 }, { port: 65536 }, { port: 1234.5 }, { allowEdit: null }, { metadata: null }, { projectSessionId: '' }, { ownerClientId: 'other' }]) {
+      expect(contract.validateNamed('McpCreateGrantRequest', { ...request, ...invalid })).not.toEqual([]);
+    }
+  });
+
+  it('暂停和恢复均要求明确的写入状态，修订来源仅接受非负十进制字符串', () => {
+    const path = '/api/v1/mcp/grants/grant-example/pause';
+    const request: McpPauseRequest = {
+      paused: true, metadata: { requestId: 'r2', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+    };
+    expect(contract.findOperation('POST', path)?.operation).toMatchObject({
+      'x-capability': 'mcp.grants', 'x-receipt-location': 'metadata',
+      requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/McpPauseRequest' } } } },
+    });
+    for (const paused of [true, false]) {
+      expect(contract.validateNamed('McpPauseRequest', { ...request, paused })).toEqual([]);
+      const status: McpStatusResponse = {
+        port: 27643, grants: [{ ...grant, allowEdit: true, attached: true, paused, lastEditRevision: revision('7') }], protocolVersion: '1',
+      };
+      expect(contract.validateResponse('POST', path, 200, status)?.issues).toEqual([]);
+    }
+    for (const invalid of [{ metadata: request.metadata }, { paused: true }, { ...request, allowEdit: true }]) {
+      expect(contract.validateNamed('McpPauseRequest', invalid)).not.toEqual([]);
+    }
+    for (const lastEditRevision of [-1, 7, '-1', null]) {
+      expect(contract.validateNamed('McpGrantDto', { ...grant, lastEditRevision })).not.toEqual([]);
+    }
+  });
+
+  it('本机免令牌授权直接提供连接地址，凭证模式和本机模式的 token 不能混用', () => {
+    const endpoint = 'http://127.0.0.1:12345/mcp';
+    const local: McpGrantDto = { ...grant, local: true, endpoint, expiresAtUtc: '9999-12-31T23:59:59.9999999+00:00' };
+    const receipt: McpCreateGrantResponse = { grant: local, token: '', endpoint, protocolVersion: '1' };
+    expect(contract.validateNamed('McpCreateGrantResponse', receipt)).toEqual([]);
+    expect(contract.validateNamed('McpCreateGrantResponse', { ...receipt, token: 'synthetic' })).not.toEqual([]);
+    expect(contract.validateNamed('McpGrantDto', { ...grant, local: true })).not.toEqual([]);
+    expect(contract.validateNamed('McpCreateGrantResponse', { ...receipt, grant })).not.toEqual([]);
+    const request: McpCreateGrantRequest = {
+      projectSessionId: grant.projectSessionId, local: true, allowLibrary: true, allowEdit: true,
+      metadata: { requestId: 'r3', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+    };
+    expect(contract.validateNamed('McpCreateGrantRequest', request)).toEqual([]);
+    expect(contract.validateNamed('McpCreateGrantRequest', { ...request, allowEdit: false })).not.toEqual([]);
+  });
+
+  it('只有签发回执包含凭证，列举和撤销均使用无凭证摘要', () => {
+    const receipt: McpCreateGrantResponse = {
+      grant, token: 'synthetic-example', endpoint: 'http://127.0.0.1:12345/mcp', protocolVersion: '1',
+    };
+    expect(contract.validateResponse('POST', '/api/v1/mcp/grants', 201, receipt)?.issues).toEqual([]);
+    const status: McpStatusResponse = { port: 27643, grants: [{ ...grant, attached: true }], protocolVersion: '1' };
+    for (const [method, path] of [['GET', '/api/v1/mcp/status'], ['DELETE', '/api/v1/mcp/grants/grant-example']] as const) {
+      const op = contract.findOperation(method, path)?.operation;
+      expect(op).toMatchObject({ 'x-capability': 'mcp.grants', 'x-receipt-location': 'none' });
+      expect(op).not.toHaveProperty('requestBody');
+      expect(contract.validateResponse(method, path, 200, status)?.issues).toEqual([]);
+      expect(contract.validateResponse(method, path, 200, { ...status, token: receipt.token })?.issues).not.toEqual([]);
+      const leaked = { ...status, grants: [{ ...grant, token: receipt.token }] };
+      expect(contract.validateResponse(method, path, 200, leaked)?.issues).not.toEqual([]);
+    }
+    expect(contract.findOperation('POST', '/mcp')).toBeNull();
+  });
+});
+
+describe('工程审片合同（1.96.0）', () => {
+  const path = '/api/v1/project-sessions/p1/collaboration';
+  const note: ReviewNoteDto = {
+    annotationId: 'n1', intent: 'change', scope: 'region', frameIndex: 0, text: '向上移动字幕。',
+    region: { x: 0, y: 0.5, width: 1, height: 0.25 },
+  };
+  const request: ReviewChangeRequest = {
+    roundId: 'round', expectedReviewRevision: revision('2'), action: 'draft', notes: [note],
+    metadata: { requestId: 'review-draft', hostInstanceId: 'host', validUntilUtc: '2027-01-01T00:01:00Z' },
+  };
+
+  it('主动批注限定新轮次和当前工程修订，历史画面只按快照与帧号读取', () => {
+    const start: ReviewChangeRequest = {
+      roundId: 'c01a4bc3-40d6-4211-a0d9-740b0fb34c88', expectedReviewRevision: revision('0'),
+      expectedRevision: revision('4'), action: 'start', metadata: request.metadata,
+    };
+    expect(contract.validateNamed('ReviewChangeRequest', start)).toEqual([]);
+    expect(contract.validateNamed('ReviewChangeRequest', { ...start, expectedReviewRevision: '3' })).not.toEqual([]);
+    expect(contract.validateNamed('ReviewNoteDtoInput', { ...note, tokenId: 'orphan' })).not.toEqual([]);
+    const range: ReviewNoteDto = { ...note, endFrameIndex: 5 };
+    for (const schema of ['ReviewNoteDtoInput', 'ReviewNoteDto']) {
+      expect(contract.validateNamed(schema, range)).toEqual([]);
+      expect(contract.validateNamed(schema, { ...range, endFrameIndex: 0 })).not.toEqual([]);
+      expect(contract.validateNamed(schema, { ...range, frameIndex: null, region: null, scope: 'project' })).not.toEqual([]);
+    }
+    const frame = path + '/previews/snapshot/frames/42';
+    expect(contract.findOperation('GET', frame)?.operation).toMatchObject({
+      'x-capability': 'mcp.review', responses: { '200': { content: { 'image/png': { schema: { format: 'binary' } } } } },
+    });
+    expect(contract.findOperation('POST', frame)).toBeNull();
+  });
+
+  it('保存带帧号的归一化框选，提交时不能把未保存的新草稿一同发出', () => {
+    expect(contract.findOperation('POST', path)?.operation).toMatchObject({
+      'x-capability': 'mcp.review', 'x-receipt-location': 'metadata',
+      requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ReviewChangeRequest' } } } },
+    });
+    expect(contract.validateNamed('ReviewChangeRequest', request)).toEqual([]);
+    for (const invalid of [
+      { action: 'submit' }, { action: 'approve' }, { action: 'align', expectedRevision: revision('4') },
+      { notes: [{ ...note, frameIndex: null }] }, { notes: Array(101).fill(note) }, { feedback: 'a'.repeat(4001) },
+      { notes: [{ ...note, text: 'a'.repeat(2001) }] }, { expectedReviewRevision: 2 },
+    ]) expect(contract.validateNamed('ReviewChangeRequest', { ...request, ...invalid })).not.toEqual([]);
+  });
+
+  it('读取和修改均返回带独立修订的审片轮次，媒体端点只公开 GET 和单段 Range', () => {
+    const status: CollaborationResponse = {
+      projectSessionId: 'p1', projectRevision: revision('4'), protocolVersion: '1', rounds: [{
+        roundId: 'round', projectRevision: revision('3'), reviewRevision: revision('2'), state: 'pending',
+        summary: '主歌版式', createdAtUtc: '2027-01-01T00:01:00Z', notes: [note], replies: [],
+      }],
+    };
+    for (const method of ['GET', 'POST'] as const) {
+      expect(contract.validateResponse(method, path, 200, status)?.issues).toEqual([]);
+    }
+    const media = path + '/media/film';
+    const operation = contract.findOperation('GET', media)?.operation;
+    expect(operation).toMatchObject({
+      'x-capability': 'mcp.review',
+      parameters: expect.arrayContaining([expect.objectContaining({ name: 'Range', in: 'header' })]),
+    });
+    const responses = operation?.responses as Record<string, { content?: object }>;
+    for (const code of ['200', '206']) {
+      expect(Object.keys(responses[code]?.content ?? {}).sort()).toEqual(['video/mp4', 'video/webm']);
+    }
+    expect(responses).toHaveProperty('416');
+    expect(responses['416']).not.toHaveProperty('content');
+    expect(responses).not.toHaveProperty('304');
+    expect(contract.findOperation('HEAD', media)).toBeNull();
   });
 });
 

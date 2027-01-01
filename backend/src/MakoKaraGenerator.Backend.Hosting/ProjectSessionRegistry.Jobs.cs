@@ -66,8 +66,13 @@ public sealed partial class ProjectSessionRegistry
         string? outputDirectory = null, BackendJobInputDto? input = null,
         Func<Exception, BackendErrorResponse>? failureMapper = null, bool cancelOnShutdown = false, bool deferRunning = false, BackendExportInputDto? exportInput = null,
         Func<BackendJob, BackendErrorResponse?>? beforeRegistration = null, BackendAnalysisJobInputDto? analysisInput = null,
-        AuthorCompilationJobInputDto? authorCompilationInput = null, AuthorValidationJobInputDto? authorValidationInput = null)
+        AuthorCompilationJobInputDto? authorCompilationInput = null, AuthorValidationJobInputDto? authorValidationInput = null,
+        Func<bool>? canRegister = null)
     {
+        // Delegated project jobs arrive here with the project writer held, after device
+        // selection and input capture. Never acquire the grant lock under the job lock.
+        if (canRegister is not null && !canRegister())
+            return Reject<JobResponse>(BackendErrorCode.ReadOnlySession, "任务准备期间授权已暂停或失效。");
         lock (_jobGate)
         {
             if (_persistence is null || _persistenceStopping) return Reject<JobResponse>(BackendErrorCode.SessionClosing, "持久服务未配置或正在停止。");

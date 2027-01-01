@@ -8,11 +8,13 @@ namespace MakoKaraGenerator.Backend.Hosting;
 /// <summary>Content-addressed model files and strictly validated JSON metadata.</summary>
 public sealed class AudioModelStore
 {
+    public const int MaxDelegatedModelBytes = 128 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly HttpClient Downloads = new() { Timeout = TimeSpan.FromMinutes(30) };
     private readonly string _root;
     private readonly object _gate = new();
     private readonly Dictionary<string, MdxModelDto> _models;
+    private readonly HashSet<string> _bundledDownloads;
 
     public AudioModelStore(string stateRoot)
     {
@@ -22,6 +24,9 @@ public sealed class AudioModelStore
         using Stream catalog = typeof(AudioModelStore).Assembly.GetManifestResourceStream(
             "MakoKaraGenerator.Backend.Hosting.Audio.audio-models.json") ?? throw new IOException("缺少模型参数目录。");
         _models = JsonSerializer.Deserialize<MdxModelDto[]>(catalog, Json)!.ToDictionary(model => model.Id, StringComparer.Ordinal);
+        // Local profile metadata must never extend the list of permitted network destinations.
+        _bundledDownloads = _models.Values.Where(model => model.DownloadUrl is not null)
+            .Select(model => model.Id).ToHashSet(StringComparer.Ordinal);
         foreach (string path in Directory.EnumerateFiles(_root, "*.json"))
         {
             ProjectDirectoryHandles.EnsurePathHasNoLinks(path);
@@ -41,7 +46,15 @@ public sealed class AudioModelStore
             }).ToArray());
     }
 
-    public AudioModelStateDto Register(MdxModelDto model)
+    public bool IsBundledDownload(string id) => _bundledDownloads.Contains(id);
+
+    private static void CheckGrant(Func<bool>? canPublish)
+    {
+        if (canPublish is not null && !canPublish())
+            throw new ResourceStoreException(BackendErrorCode.ReadOnlySession, "用户已暂停或撤销写入。");
+    }
+
+    public AudioModelStateDto Register(MdxModelDto model, Func<bool>? canPublish = null)
     {
         Definition(model).Validate();
         lock (_gate)
@@ -58,6 +71,7 @@ public sealed class AudioModelStore
             try
             {
                 File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(model, Json));
+                CheckGrant(canPublish);
                 File.Move(temporary, target);
                 _models.Add(model.Id, model);
             }
@@ -79,7 +93,8 @@ public sealed class AudioModelStore
     public bool IsAvailable(MdxModelDto model) => new FileInfo(ModelPath(model)) is { Exists: true, LinkTarget: null };
     public string ModelPath(MdxModelDto model) => Path.Combine(_root, model.Sha256 + ".onnx");
 
-    public async Task<AudioModelStateDto> ImportAsync(string id, Stream source, CancellationToken token)
+    public async Task<AudioModelStateDto> ImportAsync(string id, Stream source, CancellationToken token,
+        Func<bool>? canPublish = null)
     {
         var model = Get(id);
         string target = ModelPath(model);
@@ -93,6 +108,9 @@ public sealed class AudioModelStore
                 int count;
                 while ((count = await source.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
                 {
+                    CheckGrant(canPublish);
+                    if (canPublish is not null && output.Length > MaxDelegatedModelBytes - count)
+                        throw new ResourceStoreException(BackendErrorCode.ResourceTooLarge, "模型不能超过 128 MiB。");
                     hash.AppendData(buffer, 0, count);
                     await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                 }
@@ -107,6 +125,7 @@ public sealed class AudioModelStore
             bool verifyExisting = false;
             lock (_gate)
             {
+                CheckGrant(canPublish);
                 try { File.Move(temporary, target, overwrite: true); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException && File.Exists(target))
                 { verifyExisting = true; }
@@ -117,14 +136,16 @@ public sealed class AudioModelStore
         finally { File.Delete(temporary); }
     }
 
-    public async Task<AudioModelStateDto> DownloadAsync(string id, CancellationToken token)
+    public async Task<AudioModelStateDto> DownloadAsync(string id, CancellationToken token, Func<bool>? canPublish = null)
     {
         var model = Get(id);
-        if (model.DownloadUrl is null) throw new ArgumentException("此模型需导入本地 ONNX 文件。");
+        if (model.DownloadUrl is null || (canPublish is not null && !IsBundledDownload(id)))
+            throw new ArgumentException("此模型需导入本地 ONNX 文件。");
+        CheckGrant(canPublish);
         using var response = await Downloads.GetAsync(model.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         await using Stream source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        return await ImportAsync(id, source, token).ConfigureAwait(false);
+        return await ImportAsync(id, source, token, canPublish).ConfigureAwait(false);
     }
 
     public async Task VerifyAsync(MdxModelDto model, CancellationToken token)

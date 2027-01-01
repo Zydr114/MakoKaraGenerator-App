@@ -448,6 +448,10 @@ export class AppearanceStore {
     return { branches, linesByBranch, applications, model: this.orchestration };
   }
 
+  get historyRevision(): Revision | undefined {
+    return this.session.historyRevision;
+  }
+
   get canReadSources(): boolean {
     return this.session.supports(RESOLVED_STYLE_READ);
   }

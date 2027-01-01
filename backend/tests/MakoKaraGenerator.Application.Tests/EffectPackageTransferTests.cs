@@ -6,6 +6,25 @@ namespace MakoKaraGenerator.Application.Tests;
 
 public sealed class EffectPackageTransferTests
 {
+    [Fact]
+    public async Task 固定归档流复用预算和校验且不移交所有权()
+    {
+        var files = EffectPackageFixture.Files();
+        var package = EffectPackageContents.CreateSupported(EffectPackageFixture.Bytes(EffectPackageFixture.Manifest(files)),
+            EffectPackageFixture.Inputs(files));
+        using MemoryStream input = new();
+        await EffectPackageTransfer.WriteArchiveToStreamAsync(input, package);
+        input.Position = 0;
+        Assert.Equal(package.Revision, (await EffectPackageTransfer.ReadSupportedArchiveFromStreamAsync(input)).Revision);
+        input.Position = 0;
+        Assert.Equal("PackageFileBudgetExceeded", (await Assert.ThrowsAsync<EffectPackageException>(() =>
+            EffectPackageTransfer.ReadSupportedArchiveFromStreamAsync(input, new() { MaximumFileBytes = 1 }))).Code);
+        input.SetLength(3);
+        Assert.Equal("PackageArchiveInvalid", (await Assert.ThrowsAsync<EffectPackageException>(() =>
+            EffectPackageTransfer.ReadSupportedArchiveFromStreamAsync(input))).Code);
+        Assert.True(input.CanRead);
+    }
+
     [Theory]
     [InlineData("2.0.0")]
     [InlineData("2.9.7")]
@@ -173,6 +192,10 @@ public sealed class EffectPackageTransferTests
         string archive = temp.FilePath("share.mkfx"), second = temp.FilePath("second.mkfx");
         await EffectPackageTransfer.WriteArchiveAsync(archive, fromDirectory); await EffectPackageTransfer.WriteArchiveAsync(second, fromDirectory);
         Assert.Equal(await File.ReadAllBytesAsync(archive), await File.ReadAllBytesAsync(second));
+        using var output = new MemoryStream();
+        await EffectPackageTransfer.WriteArchiveToStreamAsync(output, fromDirectory);
+        Assert.True(output.CanRead);
+        Assert.Equal(await File.ReadAllBytesAsync(archive), output.ToArray());
         Directory.Move(source, temp.FilePath("moved")); var fromArchive = await EffectPackageTransfer.ReadArchiveAsync(archive, EffectPackageFixture.Profile);
         Assert.Equal(fromDirectory.Revision, fromArchive.Revision); Assert.True(fromDirectory.Manifest.AsSpan().SequenceEqual(fromArchive.Manifest.AsSpan()));
         foreach (var file in fromDirectory.Files) Assert.True(file.Content.AsSpan().SequenceEqual(fromArchive.Files.Single(value => value.Path == file.Path).Content.AsSpan()));

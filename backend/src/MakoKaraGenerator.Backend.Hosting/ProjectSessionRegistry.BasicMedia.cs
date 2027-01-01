@@ -8,7 +8,7 @@ public sealed partial class ProjectSessionRegistry
     internal Func<Task>? BasicAudioPreparationCheckpoint { get; set; }
 
     private async Task<ProjectCommandExecutionResult> ExecuteBasicAudioCommandAsync(string clientId,
-        ProjectSession session, ProjectCommandRequest request)
+        ProjectSession session, ProjectCommandRequest request, Func<bool>? canCommit)
     {
         var captured = await session.CaptureBasicAudioAsync(request).ConfigureAwait(false);
         if (captured.Error is { } captureError) return ProjectCommandExecutionResult.Rejected(captureError);
@@ -51,7 +51,7 @@ public sealed partial class ProjectSessionRegistry
             if (audio is not null) VerifyFixedAudioSource(clientId, audio, operation?.Token ?? CancellationToken.None);
             // Commit assumes ownership even on rejection, so every candidate is released once.
             var transfer = state; state = null;
-            return await session.CommitBasicAudioAsync(request, capture, audio, transfer).ConfigureAwait(false);
+            return await session.CommitBasicAudioAsync(request, capture, audio, transfer, canCommit).ConfigureAwait(false);
         }
         catch (OperationCanceledException error) when (operation is { TimedOut: true })
         { return ProjectCommandExecutionResult.Rejected(AudioPreparationFailure(AudioPreparationOperation.TimeoutFailure(error))); }

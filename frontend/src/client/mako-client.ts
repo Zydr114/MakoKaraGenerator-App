@@ -72,6 +72,13 @@ import {
   type PreviewSourceRevision,
   type PreviewSessionStateResponse,
   type PreviewSize,
+  type CollaborationResponse,
+  type ReviewChangeRequest,
+  type McpCreateGrantRequest,
+  type McpCreateGrantResponse,
+  type McpPauseRequest,
+  type McpUserResponseRequest,
+  type McpStatusResponse,
   type ProjectCommand,
   type ProjectCommandRequest,
   type ProjectCommandResponse,
@@ -1204,6 +1211,68 @@ export class MakoClient extends Emitter<MakoClientEvents> {
       );
       return data;
     },
+  };
+
+  /** GUI 只经已登录的 HTTP 客户端管理当前工程的授权。MCP 凭证不用于这些请求。 */
+  readonly mcp = {
+    status: async (signal?: AbortSignal): Promise<McpStatusResponse> =>
+      (await this.send<McpStatusResponse>({
+        method: 'GET', path: '/api/v1/mcp/status', auth: 'access', label: 'mcp.status',
+        ...(signal ? { signal } : {}),
+      })).data,
+
+    createGrant: async (projectSessionId: string, allowEdit: boolean,
+      options?: Pick<McpCreateGrantRequest, 'local' | 'allowLibrary' | 'port' | 'allowSave' | 'allowNetwork' | 'saveTargetHandleId' | 'importDirectoryHandleId'>): Promise<McpCreateGrantResponse> => {
+      const receipt = this.requireConn().receipts.create('mcp-grant');
+      const json: McpCreateGrantRequest = { ...options, projectSessionId, allowEdit, metadata: toMetadata(receipt) };
+      return (await this.send<McpCreateGrantResponse>({
+        method: 'POST', path: '/api/v1/mcp/grants', json, auth: 'access', label: 'mcp.createGrant',
+      }, receipt)).data;
+    },
+
+    setPaused: async (grantId: string, paused: boolean): Promise<McpStatusResponse> => {
+      const receipt = this.requireConn().receipts.create('mcp-pause');
+      const json: McpPauseRequest = { paused, metadata: toMetadata(receipt) };
+      return (await this.send<McpStatusResponse>({
+        method: 'POST', path: `/api/v1/mcp/grants/${enc(grantId)}/pause`, json, auth: 'access', label: 'mcp.setPaused',
+      }, receipt)).data;
+    },
+
+    respond: async (grantId: string, response: Omit<McpUserResponseRequest, 'metadata'>): Promise<McpStatusResponse> => {
+      const receipt = this.requireConn().receipts.create('mcp-respond');
+      const json: McpUserResponseRequest = { ...response, metadata: toMetadata(receipt) };
+      return (await this.send<McpStatusResponse>({
+        method: 'POST', path: `/api/v1/mcp/grants/${enc(grantId)}/respond`, json, auth: 'access', label: 'mcp.respond',
+      }, receipt)).data;
+    },
+
+    revokeGrant: async (grantId: string): Promise<McpStatusResponse> =>
+      (await this.send<McpStatusResponse>({
+        method: 'DELETE', path: `/api/v1/mcp/grants/${enc(grantId)}`, auth: 'access', label: 'mcp.revokeGrant',
+      })).data,
+  };
+
+  /** 审片草稿与人类决定只走 GUI 的 HTTP 会话，独立于工程编辑队列和撤销历史。 */
+  readonly collaboration = {
+    read: async (sessionId: string, signal?: AbortSignal): Promise<CollaborationResponse> =>
+      (await this.send<CollaborationResponse>({
+        method: 'GET', path: `/api/v1/project-sessions/${enc(sessionId)}/collaboration`,
+        auth: 'access', label: 'collaboration.read', ...(signal ? { signal } : {}),
+      })).data,
+    change: async (sessionId: string, input: Omit<ReviewChangeRequest, 'metadata'>): Promise<CollaborationResponse> => {
+      const receipt = this.requireConn().receipts.create('review');
+      const json: ReviewChangeRequest = { ...input, metadata: toMetadata(receipt) };
+      return (await this.send<CollaborationResponse>({
+        method: 'POST', path: `/api/v1/project-sessions/${enc(sessionId)}/collaboration`,
+        json, auth: 'access', label: 'collaboration.change',
+      }, receipt)).data;
+    },
+    frame: (sessionId: string, artifactId: string, frameIndex: number, signal?: AbortSignal) =>
+      fetchBinary(this.sender,
+        `/api/v1/project-sessions/${enc(sessionId)}/collaboration/previews/${enc(artifactId)}/frames/${frameIndex}`,
+        signal ? { signal } : {}),
+    media: (sessionId: string, artifactId: string, options?: FetchBinaryOptions) =>
+      fetchBinary(this.sender, `/api/v1/project-sessions/${enc(sessionId)}/collaboration/media/${enc(artifactId)}`, options),
   };
 
   // ── 最近工程 ──────────────────────────────────────────

@@ -36,7 +36,9 @@ function fixture({ openResults = [], saveResults = [], response } = {}) {
     fetchImpl: async (url, options) => {
       requests.push({ url: url.href, ...options });
       const { path: displayPath, access } = JSON.parse(options.body);
-      return response ?? Response.json({ handleId: 'handle-1', displayPath, canWrite: access === 'readWrite' }, { status: 201 });
+      return response ?? Response.json({
+        handleId: 'handle-1', displayPath, ...(access === 'mcpImport' ? {} : { canWrite: access === 'readWrite' }),
+      }, { status: 201 });
     },
   });
   return { files, opens, saves, requests, reveals };
@@ -105,12 +107,46 @@ test('save sanitizes the suggested name, appends the suffix, and preserves an ex
 test('canceling any picker returns null without granting a path', async () => {
   const cancelledOpen = { canceled: true, filePaths: [] };
   const { files, requests } = fixture({
-    openResults: [cancelledOpen, cancelledOpen],
+    openResults: [cancelledOpen, cancelledOpen, cancelledOpen],
     saveResults: [{ canceled: true }],
   });
   assert.equal(await files.pickOpenProject({ clientId }), null);
   assert.equal(await files.pickOpenProjectDirectory({ clientId }), null);
+  assert.equal(await files.pickMcpImportDirectory({ clientId }), null);
   assert.equal(await files.pickSaveProject({ clientId, defaultName: '工程' }), null);
+  assert.equal(requests.length, 0);
+});
+
+test('Agent import only grants the selected folder for import, without changing open or save targets', async () => {
+  const selected = path.join(documents, 'shared', 'packages');
+  const { files, requests, opens } = fixture({ openResults: [
+    { canceled: false, filePaths: [selected] },
+    { canceled: true, filePaths: [] },
+  ] });
+  assert.deepEqual(await files.pickMcpImportDirectory({ clientId, access: 'readWrite', path: documents }), {
+    handleId: 'handle-1', displayPath: selected,
+  });
+  assert.deepEqual(JSON.parse(requests[0].body), {
+    clientId, consumerId: 'desktop-1', path: selected, access: 'mcpImport',
+  });
+  assert.deepEqual(opens[0].properties, ['openDirectory']);
+  assert.match(opens[0].title, /Agent.*素材目录/);
+  await files.pickOpenProject({ clientId });
+  assert.equal(opens[1].defaultPath, documents);
+  assert.equal(files.suggestSaveLocation({ defaultName: '工程' }).directory, documents);
+  for (const directory of [selected, path.dirname(selected)]) {
+    await assert.rejects(files.grantInAuthorizedDirectory({ clientId, directory, fileName: 'song.mkgproj' }), /选择这个文件夹/);
+  }
+  assert.equal(requests.length, 1);
+});
+
+test('project open and drop cannot be used to request an Agent import grant', async () => {
+  const { files, requests, opens } = fixture();
+  const options = { clientId, access: 'mcpImport', droppedPath: documents };
+  await assert.rejects(files.pickOpenProject(options), /工程访问模式/);
+  await assert.rejects(files.pickOpenProjectDirectory(options), /工程访问模式/);
+  await assert.rejects(files.grantDroppedPath(options), /工程访问模式/);
+  assert.equal(opens.length, 0);
   assert.equal(requests.length, 0);
 });
 

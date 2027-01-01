@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 // Hosting's default request diagnostics include the query string. Credentials are never a log field.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
 builder.WebHost.UseUrls(LoopbackSecurity.ResolveUrls(args));
 builder.WebHost.ConfigureKestrel(options =>
 {
@@ -175,6 +176,7 @@ builder.Services.AddSingleton<UploadPreparationLimits>();
 builder.Services.AddSingleton(previewFrames);
 builder.Services.AddSingleton(previewDiagnostics);
 builder.Services.AddSingleton(previewService);
+ServerEndpoints.AddMakoMcp(builder.Services);
 await using WebApplication app = builder.Build();
 Task audioPreparationShutdown = Task.CompletedTask;
 app.Lifetime.ApplicationStopping.Register(() =>

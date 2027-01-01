@@ -7,7 +7,7 @@ public sealed partial class ProjectSessionRegistry
     internal Func<Task>? BackgroundPreparationCheckpoint { get; set; }
 
     private async Task<ProjectCommandExecutionResult> ExecuteBackgroundCommandAsync(string clientId, ProjectSession session,
-        ProjectCommandRequest request)
+        ProjectCommandRequest request, Func<bool>? canCommit)
     {
         var captured = await session.CaptureBackgroundCommandAsync(request).ConfigureAwait(false);
         if (captured.Error is { } captureError) return ProjectCommandExecutionResult.Rejected(captureError);
@@ -26,7 +26,7 @@ public sealed partial class ProjectSessionRegistry
             if (BackgroundPreparationCheckpoint is { } checkpoint) await checkpoint().ConfigureAwait(false);
             return await session.CommitBackgroundCommandAsync(request, captured.Capture!,
                 () => session.OwnerClientId == clientId && TryGet(clientId, session.ProjectSessionId, out ProjectSession current) && ReferenceEquals(current, session),
-                _ => asset!, id => _resources.AcquireReference(clientId, id)).ConfigureAwait(false);
+                _ => asset!, id => _resources.AcquireReference(clientId, id), canCommit).ConfigureAwait(false);
         }
         catch (ResourceStoreException error)
         { return ProjectCommandExecutionResult.Rejected(new(error.Code, error.Message, "command.assetId")); }

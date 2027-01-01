@@ -45,6 +45,8 @@ export const uiZhCN = {
   'ui.dialogs.reorderKeepOriginal': '保持每个单元原来的时间',
   'ui.dialogs.required': '不能为空',
   'ui.toast.close': '关闭提示',
+  'ui.field.commit.conflict': '此项已被修改。按 Enter 使用草稿，按 Esc 使用最新值。',
+  'ui.field.commit.retry': '未能保存。按 Enter 重试，按 Esc 放弃草稿。',
   'ui.field.number.invalid': '请输入数字。',
   'ui.field.number.integer': '请输入整数。',
   'ui.field.number.greaterThan': '必须大于 {value}。',

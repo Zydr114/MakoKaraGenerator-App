@@ -1,0 +1,81 @@
+{
+  "packageVersion": 3,
+  "sdkVersion": "2.10.0",
+  "shaderProfile": "skia-ganesh-3.119.4-v2",
+  "packageId": "example.pv-typography-probe",
+  "version": "1.0.0",
+  "name": "PV 字位测试",
+  "files": [
+    {
+      "path": "src/TypeProbe.cs",
+      "role": "csharp",
+      "sha256": "4c821c0fdfbe607c204520248a49b2e919b506e6c0c1de79919c0a30ead9372d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "label": "对照",
+      "default": "live",
+      "values": [
+        {
+          "value": "normal",
+          "label": "原排版"
+        },
+        {
+          "value": "layout",
+          "label": "静态混排"
+        },
+        {
+          "value": "live",
+          "label": "唱到时换字体"
+        }
+      ]
+    }
+  ],
+  "exports": [
+    {
+      "id": "accent",
+      "kind": "controller",
+      "name": "字位测试",
+      "entryType": "TypeProbe",
+      "bindingKinds": [
+        "project",
+        "lines"
+      ],
+      "parameters": [
+        "mode"
+      ],
+      "outputs": [
+        {
+          "id": "layout",
+          "kind": "StyleModulation",
+          "target": "baseToken",
+          "requires": [
+            "token.typography"
+          ],
+          "dependsOn": []
+        },
+        {
+          "id": "face",
+          "kind": "StyleModulation",
+          "target": "cluster",
+          "requires": [
+            "cluster.font"
+          ],
+          "dependsOn": []
+        }
+      ]
+    }
+  ],
+  "requires": [
+    "token.typography",
+    "typography.read",
+    "cluster.font"
+  ],
+  "lineExit": {
+    "durationUs": 0
+  },
+  "emitters": []
+}

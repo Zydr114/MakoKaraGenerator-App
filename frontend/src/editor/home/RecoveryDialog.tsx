@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { RecoveryCandidate } from '../../protocol';
 import { client } from '../connection';
 import { useI18n } from '../i18n';
-import { candidateDescription, sortCandidates } from '../model/recovery';
+import { candidateDescription, isAgentCheckpoint, sortCandidates } from '../model/recovery';
 import { EditorSession, errorText } from '../session/editor-session';
 import { recoverProject } from '../session/project-files';
 import { List } from '../ui/collections';
@@ -45,8 +45,9 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
 
   const now = new Date();
   const shown: Row[] = sortCandidates(candidates ?? [], query).map((c) => ({ ...c, id: c.recoveryId }));
+  const current = shown.find(c => c.id === selected);
 
-  const submit = async (recoveryId = selected) => {
+  const submit = async (recoveryId = current?.id) => {
     if (!recoveryId || busy !== null) return;
     setError(null);
     setBusy(t('home.recovery.recovering'));
@@ -66,8 +67,8 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
       open={props.open}
       headline={t('home.recovery.title')}
       description={t('home.recovery.desc')}
-      submitText={t('home.recovery.submit')}
-      submitDisabled={!selected}
+      submitText={current && isAgentCheckpoint(current) ? t('home.recovery.openCopy') : t('home.recovery.submit')}
+      submitDisabled={!current}
       busy={busy !== null}
       onSubmit={() => void submit()}
       onClose={props.onClose}
@@ -84,7 +85,7 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
             label={t('home.recovery.listLabel')}
             items={shown}
             textValue={(c) => c.projectName}
-            selectedKeys={selected ? [selected] : []}
+            selectedKeys={current ? [current.id] : []}
             onSelectionChange={(keys) => setSelected((([key]) => (key === undefined ? null : String(key)))([...keys]))}
             onAction={(key) => void submit(String(key))}
             disabledKeys={busy !== null ? shown.map((c) => c.id) : []}
@@ -94,7 +95,7 @@ export function RecoveryDialog(props: { open: boolean; onClose: () => void; onRe
           >
             {(c) => (
               <>
-                <Icon name="settings_backup_restore" className="recovery-icon" />
+                <Icon name={isAgentCheckpoint(c) ? 'link' : 'settings_backup_restore'} className="recovery-icon" />
                 <span className="recovery-text" data-recovery-id={c.recoveryId}>
                   <span className="recovery-name">{c.projectName}</span>
                   <span className="recovery-meta">{candidateDescription(c, now)}</span>

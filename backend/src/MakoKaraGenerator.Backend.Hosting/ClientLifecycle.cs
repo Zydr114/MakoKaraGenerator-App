@@ -53,6 +53,7 @@ public sealed class ClientRegistry
         public string AccessToken { get; set; } = accessToken;
         public DateTimeOffset TokenExpiresAt { get; set; } = tokenExpiresAt;
         public DateTimeOffset LeaseExpiresAt { get; set; } = leaseExpiresAt;
+        public long DelegationEpoch;
     }
     private readonly object _gate = new();
     private readonly Dictionary<string, Client> _clients = new(StringComparer.Ordinal);
@@ -94,6 +95,7 @@ public sealed class ClientRegistry
                     || client.Claimed || !SecretEquals(request.ResumeToken, client.ResumeToken))
                     return RejectRegistration(BackendErrorCode.UnauthorizedClient, "客户端恢复凭证无效。");
                 // 恢复产生新访问凭证；旧页持有的短期凭证随即失效。
+                if (client.LeaseExpiresAt <= now) client.DelegationEpoch++;
                 client.AccessToken = NewSecret();
                 client.TokenExpiresAt = now.AddSeconds(Options.TokenLifetimeSeconds);
                 client.LeaseExpiresAt = now.AddSeconds(Options.LeaseLifetimeSeconds);
@@ -165,6 +167,21 @@ public sealed class ClientRegistry
         }
     }
 
+    /// <summary>绑定授权时记录仍连续有效的 GUI 租约。休眠后重新登记不能让旧委托复活。</summary>
+    public long? ActiveDelegationEpoch(string clientId)
+    {
+        lock (_gate)
+            return _clients.TryGetValue(clientId, out Client? client) && !client.Claimed
+                && client.LeaseExpiresAt > _timeProvider.GetUtcNow() ? client.DelegationEpoch : null;
+    }
+
+    /// <summary>仅供宿主验证独立委托凭证后使用。固定 GUI 身份但不替 GUI 续租。</summary>
+    public IDisposable? TryPinDelegatedOperation(string clientId, long epoch)
+    {
+        lock (_gate)
+            return ActiveDelegationEpoch(clientId) == epoch ? TryPinClient(clientId) : null;
+    }
+
     /// <summary>可信Hosting操作也必须在副作用之前取得pin；不能绕过正在回收的身份。</summary>
     internal IDisposable? TryPinClient(string clientId)
     {
@@ -213,6 +230,7 @@ public sealed class ClientRegistry
             Client client = _clients[clientId];
             if (client.Claimed) throw new InvalidOperationException("客户端正在回收。");
             DateTimeOffset now = _timeProvider.GetUtcNow();
+            if (client.LeaseExpiresAt <= now) client.DelegationEpoch++;
             client.TokenExpiresAt = now.AddSeconds(Options.TokenLifetimeSeconds);
             client.LeaseExpiresAt = now.AddSeconds(Options.LeaseLifetimeSeconds);
             return new(client.Id, HostInstanceId, client.TokenExpiresAt, client.LeaseExpiresAt, now);

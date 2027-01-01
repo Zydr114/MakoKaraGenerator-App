@@ -110,11 +110,15 @@ public sealed partial class ProjectSessionRegistry
 
     public Task<BackendOperationResult<JobResponse>> StartExportAsync(string clientId, string sessionId,
         ExportJobRequest request, CancellationToken cancellationToken = default) =>
+        StartExportAsync(clientId, sessionId, request, null, cancellationToken);
+
+    public Task<BackendOperationResult<JobResponse>> StartExportAsync(string clientId, string sessionId,
+        ExportJobRequest request, Func<bool>? canRegister, CancellationToken cancellationToken = default) =>
         Receipts.ExecuteAsync(clientId, request.Metadata, "POST /api/v1/project-sessions/" + sessionId + "/export-jobs",
-            request with { Metadata = null }, () => StartExportCoreAsync(clientId, sessionId, request, cancellationToken), cancellationToken);
+            request with { Metadata = null }, () => StartExportCoreAsync(clientId, sessionId, request, canRegister, cancellationToken), cancellationToken);
 
     private async Task<BackendOperationResult<JobResponse>> StartExportCoreAsync(string clientId, string sessionId,
-        ExportJobRequest request, CancellationToken cancellationToken)
+        ExportJobRequest request, Func<bool>? canRegister, CancellationToken cancellationToken)
     {
         if (request.RenderBackend is not (null or "cpu" or "gpu"))
             return BackendOperationResult<JobResponse>.Rejected(InvalidRenderBackend());
@@ -166,7 +170,7 @@ public sealed partial class ProjectSessionRegistry
         }
         finally { session.Writer.Release(); }
         if (runtimeRequired && _exportSourceProfiles.Contains(ProjectRuntimeInputCodec.Profile, StringComparer.Ordinal))
-            return await StartRuntimeExportCoreAsync(clientId, session, request, executor, motion).ConfigureAwait(false);
+            return await StartRuntimeExportCoreAsync(clientId, session, request, executor, motion, canRegister).ConfigureAwait(false);
         if (runtimeRequired)
             return Reject<JobResponse>(BackendErrorCode.TaskUnavailable, "实际导出Worker未提供固定媒体运行输入能力。");
         IDisposable? audioPin = null; BackendTaskScheduler.Reservation? slot = null; BackendJobArtifactStore.Reservation? disk = null;
@@ -219,7 +223,7 @@ public sealed partial class ProjectSessionRegistry
             ExportWork work = new(snapshot, request.Format, request.IncludeAudio, clientId, capturedAudio, audioPin, slot, disk, executor,
                 verificationMode: request.VerificationMode);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "export", sessionId, job => RunExportAsync(work, job),
-                input: input, failureMapper: ExportFailure, cancelOnShutdown: true, deferRunning: true,
+                input: input, failureMapper: ExportFailure, cancelOnShutdown: true, deferRunning: true, canRegister: canRegister,
                 exportInput: new(request.Format, request.IncludeAudio, audioReference,
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
@@ -259,7 +263,7 @@ public sealed partial class ProjectSessionRegistry
         motion is null ? project : CompositionEditor.SetMotionBlur(project, motion);
 
     private async Task<BackendOperationResult<JobResponse>> StartRuntimeExportCoreAsync(string clientId, ProjectSession session,
-        ExportJobRequest request, IBackendExportExecutor executor, MotionBlurSettings? motion)
+        ExportJobRequest request, IBackendExportExecutor executor, MotionBlurSettings? motion, Func<bool>? canRegister)
     {
         BackendProjectRuntimeInputLease? inputLease = null;
         IDisposable? audioPin = null;
@@ -327,7 +331,8 @@ public sealed partial class ProjectSessionRegistry
                 audioPin, slot, disk, executor, runtimeInputLease: inputLease, audioGrant: grant, quality: request.Quality,
                 videoEncoder: request.VideoEncoder, audioMatrix: request.AudioMatrix, verificationMode: request.VerificationMode, encodingOptions: request.EncodingOptions);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "export", session.ProjectSessionId,
-                job => RunExportAsync(work, job), input: input, failureMapper: ExportFailure, cancelOnShutdown: true, deferRunning: true,
+                job => RunExportAsync(work, job), input: input, failureMapper: ExportFailure, cancelOnShutdown: true,
+                deferRunning: true, canRegister: canRegister,
                 exportInput: new(request.Format, request.IncludeAudio, audioReference,
                     grant is { } audioGrant && WorkerExportContract.GetExecutionProfile(audioGrant.AudioProfile) == WorkerExportContract.CompressedExecutionProfile
                         ? WorkerExportContract.CompressedExecutionProfile : null, Quality: request.Quality, RenderBackend: request.RenderBackend,
@@ -533,7 +538,8 @@ public sealed partial class ProjectSessionRegistry
         return BackendOperationResult<BackendExportPreviewFrame?>.Success(job.LatestExportPreview);
     }
 
-    public BackendOperationResult<byte[]> ReadExportResult(string clientId, string jobId, bool recovered = false)
+    public BackendOperationResult<byte[]> ReadExportResult(string clientId, string jobId, bool recovered = false,
+        bool redactAudioHandle = false)
     {
         JobResponse? job = FindExportJob(clientId, jobId, recovered);
         if (job is null || (job.ExportResult is null && job.FailureReportRef is null) || _exportArtifacts is null)
@@ -546,8 +552,16 @@ public sealed partial class ProjectSessionRegistry
                 _ = ReportExpectation(job);
                 byte[] failedBytes = _exportArtifacts.ReadFailureReport(jobId, failure);
                 ExportFailureReportDto failed = BackendExportFailureReportCodec.Decode(failedBytes, _exportOptions!.MaxReportBytes, _exportOptions.MaxOccurrences);
-                if (failed.Source != job.Input || failed.Input != job.ExportInput || failed.FailureCode != job.FailureCode)
+                if (failed.Source != job.Input || !BackendExportFailureReportCodec.MatchesInput(failed.Input, job.ExportInput)
+                    || failed.FailureCode != job.FailureCode)
                     throw new IOException("失败报告来源与唯一账本不一致。");
+                // Only project a verified report. MCP status, pagination and chunks all describe these exact bytes.
+                if (redactAudioHandle && failed.Input.Audio is { } audio)
+                {
+                    var input = failed.Input with { Audio = audio with { AssetId = "" } };
+                    failedBytes = BackendExportFailureReportCodec.Encode(failed with { Input = input },
+                        _exportOptions.MaxReportBytes, _exportOptions.MaxOccurrences);
+                }
                 return BackendOperationResult<byte[]>.Success(failedBytes);
             }
             byte[] bytes = _exportArtifacts.ReadReport(jobId, job.ExportResult!);
@@ -618,16 +632,19 @@ public sealed partial class ProjectSessionRegistry
         catch (IOException) { return Reject<BackendExportReadLease>(BackendErrorCode.TaskExecutionFailed, "已登记媒体长度或类型校验失败。"); }
     }
 
-    public BackendOperationResult<ExportDiagnosticsPageDto> ReadExportDiagnostics(string clientId, string jobId, string? cursor, int? limit, bool recovered = false)
+    public BackendOperationResult<ExportDiagnosticsPageDto> ReadExportDiagnostics(string clientId, string jobId,
+        string? cursor, int? limit, bool recovered = false, bool redactAudioHandle = false)
     {
-        BackendOperationResult<byte[]> bytes = ReadExportResult(clientId, jobId, recovered);
+        BackendOperationResult<byte[]> bytes = ReadExportResult(clientId, jobId, recovered, redactAudioHandle);
         if (!bytes.Accepted) return BackendOperationResult<ExportDiagnosticsPageDto>.Rejected(bytes.Error!);
         JobResponse? job = FindExportJob(clientId, jobId, recovered);
         if (job is null || (job.ExportResult is null && job.FailureReportRef is null))
             return Reject<ExportDiagnosticsPageDto>(BackendErrorCode.ExportArtifactNotFound, "报告已到期。");
         int size = limit ?? _exportOptions!.MaxDiagnosticsPageSize;
         if (size < 1 || size > _exportOptions!.MaxDiagnosticsPageSize) return Reject<ExportDiagnosticsPageDto>(BackendErrorCode.DiagnosticLimitExceeded, "诊断页大小超限。");
-        string hash = job.FailureReportRef?.Sha256 ?? job.ExportResult!.Report.Sha256; string prefix = jobId + ":" + hash + ":"; int offset = 0;
+        string hash = redactAudioHandle && job.FailureReportRef is not null
+            ? WorkerProtocol.ComputeSha256(bytes.Response!) : job.FailureReportRef?.Sha256 ?? job.ExportResult!.Report.Sha256;
+        string prefix = jobId + ":" + hash + ":"; int offset = 0;
         if (cursor is not null && (!cursor.StartsWith(prefix, StringComparison.Ordinal)
             || !int.TryParse(cursor.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out offset)))
             return Reject<ExportDiagnosticsPageDto>(BackendErrorCode.DiagnosticCursorExpired, "游标不属于此导出报告。");

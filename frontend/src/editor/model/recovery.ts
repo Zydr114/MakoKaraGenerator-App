@@ -30,9 +30,16 @@ export function formatSavedAt(savedAtUtc: string, now: Date = new Date(), locale
   return tModel('model.recovery.yearMonthDay', { year: at.getFullYear(), month, day: dateOfMonth, time }, locale);
 }
 
+/** 仅按宿主生成的恢复标识区分，工程名可能恰好包含 [MCP R…]。 */
+export function isAgentCheckpoint(candidate: RecoveryCandidate): boolean {
+  return candidate.recoveryId.startsWith('recovery-mcp-');
+}
+
 export function candidateDescription(candidate: RecoveryCandidate, now?: Date, locale?: Locale): string {
+  const saved = formatSavedAt(candidate.savedAtUtc, now, locale);
+  if (isAgentCheckpoint(candidate)) return `${saved} · ${tModel('model.recovery.agentCheckpoint', undefined, locale)}`;
   const pathText = candidate.hasOriginalPath
     ? tModel('model.recovery.hasOriginalPath', undefined, locale)
     : tModel('model.recovery.noOriginalPath', undefined, locale);
-  return `${formatSavedAt(candidate.savedAtUtc, now, locale)} · ${pathText}`;
+  return `${saved} · ${pathText}`;
 }

@@ -10,6 +10,79 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
 public sealed class ProjectEditCandidatesTests
 {
+    [Theory]
+    [InlineData("lyrics.importAsset")]
+    [InlineData("composition.setBackgroundAsset")]
+    public async Task 独立命令在媒体或歌词准备期间暂停后不能提交且重试不绕过(string type)
+    {
+        using var f = await Fixture.Create();
+        Project before = f.Session.Workspace.Project;
+        var asset = type switch
+        {
+            "lyrics.importAsset" => await f.Resources.UploadAsync("client", "new.lrc", "text/plain",
+                new MemoryStream("[00:00.00]updated\n"u8.ToArray())),
+            _ => await f.Resources.UploadAsync("client", "new.mp4", "video/mp4", new MemoryStream([1, 2, 3, 4])),
+        };
+        ProjectCommandDto command = type switch
+        {
+            "lyrics.importAsset" => new ImportAssetCommandDto(asset.AssetId, new ExistingLyricsDestinationDto("primary")),
+            _ => new SetBackgroundAssetCommandDto(asset.AssetId, "video"),
+        };
+        bool authorized = true;
+        Task Pause() { authorized = false; return Task.CompletedTask; }
+        f.Registry.ImportPreparationCheckpoint = Pause;
+        f.Registry.BackgroundPreparationCheckpoint = Pause;
+        var id = f.Session.ProjectSessionId;
+        ProjectCommandRequest request = new("0", command, "delegation", "host", f.Clock.GetUtcNow().AddMinutes(1));
+        var first = await f.Registry.ExecuteDelegatedEditsAsync("client", id, request, () => authorized);
+        Assert.False(authorized, first.Error?.ToString());
+        Assert.Equal(BackendErrorCode.UnauthorizedClient, first.Error!.Code);
+        var retry = await f.Registry.ExecuteDelegatedEditsAsync("client", id, request, () => true);
+        Assert.Equal(first.Error, retry.Error);
+        Assert.Same(before, f.Session.Workspace.Project);
+        Assert.Equal(0, f.Session.Workspace.History.UndoCount);
+        Assert.DoesNotContain(f.Registry.ReadEvents("client", null).Events, e => e.Type == "project.changed");
+    }
+
+    [Fact]
+    public async Task 撤销重做在唯一写者内复查授权()
+    {
+        using var f = await Fixture.Create();
+        Accept(await f.Command("0", new RenameProjectCommandDto("new")));
+        foreach (var type in new[] { "history.undo", "history.redo" })
+        {
+            Project before = f.Session.Workspace.Project;
+            var revision = type == "history.undo" ? "1" : "2";
+            ProjectCommandRequest request = new(revision, new(type), type, "host", f.Clock.GetUtcNow().AddMinutes(1));
+            var result = await f.Registry.ExecuteDelegatedEditsAsync("client", f.Session.ProjectSessionId, request, () => false);
+            Assert.Equal(BackendErrorCode.UnauthorizedClient, result.Error!.Code);
+            Assert.Same(before, f.Session.Workspace.Project);
+            Accept(await f.Command(revision, new(type)));
+        }
+    }
+
+    [Fact]
+    public async Task 委托在候选准备期间撤销时不提交也不能用旧回执重放()
+    {
+        using var f = await Fixture.Create();
+        var before = f.Session.Workspace.Project;
+        bool authorized = true;
+        f.Registry.EditPreparationCheckpoint = () => { authorized = false; return Task.CompletedTask; };
+        ProjectCommandRequest request = new("0", new ApplyProjectEditsCommandDto([new RenameProjectCommandDto("agent")]),
+            "delegation", "host", f.Clock.GetUtcNow().AddMinutes(1));
+        var id = f.Session.ProjectSessionId;
+        var first = await f.Registry.ExecuteDelegatedEditsAsync("client", id, request, () => authorized);
+        Assert.False(authorized);
+        Assert.Equal(BackendErrorCode.UnauthorizedClient, first.Error!.Code);
+        var retry = await f.Registry.ExecuteDelegatedEditsAsync("client", id, request, () => true);
+        Assert.Equal(first.Error, retry.Error);
+        var bypass = await f.Registry.ExecuteDelegatedEditsAsync("client", id,
+            request with { Command = new RenameProjectCommandDto("bypass") }, () => true);
+        Assert.Equal(BackendErrorCode.InvalidRequest, bypass.Error!.Code);
+        Assert.Same(before, f.Session.Workspace.Project);
+        Assert.Equal(0, f.Session.Workspace.History.UndoCount);
+    }
+
     [Fact]
     public async Task 清除背景候选保原图片租约且批量应用可一次撤销重做恢复图片()
     {

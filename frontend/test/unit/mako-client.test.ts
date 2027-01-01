@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ConnectionUnavailableError,
+  type ExchangeObserver,
   MakoClient,
   MemoryIdentityStore,
   OutcomeUnknownError,
@@ -16,11 +17,12 @@ afterEach(() => {
   for (const client of clients.splice(0)) client.dispose();
 });
 
-async function connect(fake: FakeFetch) {
+async function connect(fake: FakeFetch, onExchange?: ExchangeObserver) {
   const client = await MakoClient.connect(staticBootstrapProvider({ baseUrl: 'http://127.0.0.1:4000', bootstrapToken: 'boot-token' }), {
     fetch: fake.fetch,
     identityStore: new MemoryIdentityStore(),
     environment: null,
+    ...(onExchange ? { onExchange } : {}),
   });
   clients.push(client);
   return client;
@@ -52,6 +54,77 @@ const commandResponse = (prev: string, next: string, changed = true) => ({
   canRedo: false,
   changeSet: { areas: [], branchIds: [], lineIds: [], tokenIds: [], requiresFullRefresh: false },
   protocolVersion: '1',
+});
+
+it('GUI 管理 MCP 授权使用客户端身份，签发的凭证仅交给调用者，日志脱敏', async () => {
+  const fake = createFakeFetch();
+  const backend = installFakeBackend(fake);
+  const exchanges: unknown[] = [];
+  const client = await connect(fake, (entry) => exchanges.push(entry));
+  const grant = {
+    grantId: 'g1', projectSessionId: 'p1', allowEdit: false,
+    expiresAtUtc: '2030-01-01T00:00:00Z', attached: false, checkpointCount: 0, paused: false,
+  };
+  const receipt = { grant, token: 'private-mcp-token', endpoint: 'http://127.0.0.1:4000/mcp', protocolVersion: '1' };
+  fake.route('POST', '/api/v1/mcp/grants', () => json(201, receipt));
+  fake.route('GET', '/api/v1/mcp/status', () => json(200, { grants: [grant], protocolVersion: '1' }));
+  fake.route('DELETE', '/api/v1/mcp/grants/g1', () => json(200, { grants: [], protocolVersion: '1' }));
+  await expect(client.mcp.createGrant('p1', false)).resolves.toEqual(receipt);
+  await expect(client.mcp.status()).resolves.toMatchObject({ grants: [grant] });
+  await expect(client.mcp.revokeGrant('g1')).resolves.toMatchObject({ grants: [] });
+  const calls = fake.calls.filter(c => c.path.startsWith('/api/v1/mcp/'));
+  expect(calls.map(c => c.headers.get('authorization'))).toEqual(Array(3).fill(`Bearer ${backend.accessToken}`));
+  expect(calls[0]?.body).toMatchObject({ projectSessionId: 'p1', allowEdit: false, metadata: { requestId: expect.any(String) } });
+  expect(calls[2]?.body).toBeNull();
+  expect(exchanges).toContainEqual(expect.objectContaining({ label: 'mcp.createGrant', responseBody: { ...receipt, token: '***' } }));
+  expect(JSON.stringify(exchanges)).not.toContain(receipt.token);
+});
+
+it('暂停与恢复 Agent 写入按授权提交带回执的请求，网络重试沿用同一请求标识', async () => {
+  const fake = createFakeFetch();
+  const backend = installFakeBackend(fake);
+  const client = await connect(fake);
+  const path = '/api/v1/mcp/grants/g1/pause';
+  let retries = 0;
+  fake.route('POST', path, req => {
+    if (retries++ === 0) throw new TypeError('fetch failed');
+    const { paused } = req.body as { paused: boolean };
+    return json(200, { protocolVersion: '1', grants: [{
+      grantId: 'g1', projectSessionId: 'p1', allowEdit: true, attached: true, paused,
+      lastEditRevision: '7', checkpointCount: 1, expiresAtUtc: '2030-01-01T00:00:00Z',
+    }] });
+  });
+  await expect(client.mcp.setPaused('g1', true)).resolves.toMatchObject({ grants: [{ paused: true, lastEditRevision: '7' }] });
+  await expect(client.mcp.setPaused('g1', false)).resolves.toMatchObject({ grants: [{ paused: false }] });
+  const calls = fake.calls.filter(c => c.path === path);
+  expect(calls).toHaveLength(3);
+  for (const call of calls) expect(call.headers.get('authorization')).toBe(`Bearer ${backend.accessToken}`);
+  expect(calls[0]?.body).toEqual({ paused: true, metadata: expect.objectContaining({ requestId: expect.any(String) }) });
+  expect(calls[1]?.body).toEqual(calls[0]?.body);
+  expect(calls[2]?.body).toMatchObject({ paused: false });
+});
+
+it('本机免令牌与人类审片仍使用 GUI 身份，成片读取携带单段 Range', async () => {
+  const fake = createFakeFetch();
+  const backend = installFakeBackend(fake);
+  const client = await connect(fake);
+  const path = '/api/v1/project-sessions/p1/collaboration';
+  const reply = { protocolVersion: '1', projectSessionId: 'p1', projectRevision: '3', rounds: [] };
+  fake.route('POST', '/api/v1/mcp/grants', () => json(201, { token: '', protocolVersion: '1' }));
+  fake.route('GET', path, () => json(200, reply));
+  fake.route('POST', path, () => json(200, reply));
+  fake.route('GET', path + '/media/film', () => new Response('aaa', { status: 206, headers: { 'Content-Range': 'bytes 1-3/4' } }));
+  await client.mcp.createGrant('p1', true, { local: true, allowLibrary: true });
+  await expect(client.collaboration.read('p1')).resolves.toEqual(reply);
+  await client.collaboration.change('p1', { roundId: 'r', expectedReviewRevision: revision('2'), action: 'submit' });
+  const media = await client.collaboration.media('p1', 'film', { range: 'bytes=1-3' });
+  expect(media.contentRange).toBe('bytes 1-3/4');
+  const requests = fake.calls.filter(r => r.path.startsWith(path) || r.path === '/api/v1/mcp/grants');
+  expect(requests[0]?.body).toMatchObject({ projectSessionId: 'p1', allowEdit: true, local: true, allowLibrary: true });
+  expect(requests[2]?.body).toEqual({ roundId: 'r', action: 'submit', expectedReviewRevision: '2',
+    metadata: expect.objectContaining({ requestId: expect.any(String) }) });
+  expect(requests[3]?.headers.get('range')).toBe('bytes=1-3');
+  for (const request of requests) expect(request.headers.get('authorization')).toBe(`Bearer ${backend.accessToken}`);
 });
 
 describe('MakoClient 请求重试', () => {

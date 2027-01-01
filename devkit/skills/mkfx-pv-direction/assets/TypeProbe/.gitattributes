@@ -1,0 +1,2 @@
+# manifest.json hashes the exact bytes of the compiled fixture.
+package/src/*.cs text eol=lf

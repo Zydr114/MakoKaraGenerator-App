@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <!-- CJK 排版与区域处理需要完整 ICU -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- 规避 .NET 10 Windows Tier1 Dynamic PGO 下 Roslyn 5.0 反复动态编译触发 NRE -->
+    <TieredPGO>false</TieredPGO>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)../.local/devkit</ArtifactsPath>
+    <MakoBackendRoot>$(MSBuildThisFileDirectory)../backend</MakoBackendRoot>
+    <VersionPrefix>0.3.0</VersionPrefix>
+    <Product>MakoKaraGenerator-MkfxDevKit</Product>
+  </PropertyGroup>
+</Project>

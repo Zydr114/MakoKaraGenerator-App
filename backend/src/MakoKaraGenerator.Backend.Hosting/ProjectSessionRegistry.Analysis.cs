@@ -68,10 +68,15 @@ public sealed partial class ProjectSessionRegistry
     }
     public Task<BackendOperationResult<JobResponse>> StartAnalysisAsync(string clientId, string sessionId,
         AnalysisJobRequest request, CancellationToken cancellationToken = default) =>
-        Receipts.ExecuteAsync(clientId, request.Metadata, "POST /api/v1/project-sessions/" + sessionId + "/analysis-jobs",
-            request with { Metadata = null }, () => StartAnalysisCoreAsync(clientId, sessionId, request), cancellationToken);
+        StartAnalysisAsync(clientId, sessionId, request, null, cancellationToken);
 
-    private async Task<BackendOperationResult<JobResponse>> StartAnalysisCoreAsync(string clientId, string sessionId, AnalysisJobRequest request)
+    public Task<BackendOperationResult<JobResponse>> StartAnalysisAsync(string clientId, string sessionId,
+        AnalysisJobRequest request, Func<bool>? canRegister, CancellationToken cancellationToken = default) =>
+        Receipts.ExecuteAsync(clientId, request.Metadata, "POST /api/v1/project-sessions/" + sessionId + "/analysis-jobs",
+            request with { Metadata = null }, () => StartAnalysisCoreAsync(clientId, sessionId, request, canRegister), cancellationToken);
+
+    private async Task<BackendOperationResult<JobResponse>> StartAnalysisCoreAsync(string clientId, string sessionId,
+        AnalysisJobRequest request, Func<bool>? canRegister)
     {
         if (!AnalysisCapabilities.Enabled) return BackendOperationResult<JobResponse>.Rejected(AnalysisCapabilities.DisabledReason!);
         if (!TryGet(clientId, sessionId, out ProjectSession session)) return Reject<JobResponse>(BackendErrorCode.SessionNotFound, "工程会话不存在。");
@@ -107,7 +112,8 @@ public sealed partial class ProjectSessionRegistry
                 audio.SourceDurationUs is { } duration ? Format(duration) : null);
             AnalysisWork work = new(grant, pin, slot, disk, _analysisExecutor);
             BackendOperationResult<JobResponse> accepted = StartJob(clientId, "analysis", sessionId, job => RunAnalysisAsync(work, job),
-                failureMapper: AnalysisFailure, cancelOnShutdown: true, deferRunning: true, analysisInput: input);
+                failureMapper: AnalysisFailure, cancelOnShutdown: true, deferRunning: true, analysisInput: input,
+                canRegister: canRegister);
             if (accepted.Accepted) { pin = null; slot = null; disk = null; }
             return accepted;
         }

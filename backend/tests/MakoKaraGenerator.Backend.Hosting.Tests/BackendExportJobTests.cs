@@ -197,6 +197,50 @@ public sealed partial class BackendExportJobTests
     }
 
     [Fact]
+    public void 多音轨报告拒绝调换音轨顺序或修改配置()
+    {
+        AudioMatrixDto matrix = new("multitrack", [new("original", 0), new("original", 2)]);
+        BackendExportInputDto input = new("opaqueMp4", true, new("asset-audio", 1000, new string('a', 64)), AudioMatrix: matrix);
+        var copy = matrix with { Tracks = [.. matrix.Tracks] };
+        Assert.True(BackendExportFailureReportCodec.MatchesInput(input with { AudioMatrix = copy }, input));
+        Assert.False(BackendExportFailureReportCodec.MatchesInput(input with { AudioMatrix = copy with { Tracks = [.. copy.Tracks.Reverse()] } }, input));
+        Assert.False(BackendExportFailureReportCodec.MatchesInput(input with { AudioMatrix = copy with { GuideGainDb = -6 } }, input));
+        Assert.False(BackendExportFailureReportCodec.MatchesInput(input with { Quality = "high", AudioMatrix = copy }, input));
+        Assert.False(BackendExportFailureReportCodec.MatchesInput(input with { AudioMatrix = null }, input));
+    }
+
+    [Fact]
+    public async Task 多音轨失败报告读回按音轨内容核对且脱敏后保留矩阵()
+    {
+        await using Fixture f = await Fixture.Create();
+        f.Registry.ConfigureMultitrackAudio(new(new(f.State), f.State, TestMediaToolPaths.Ffmpeg, TestMediaToolPaths.Ffprobe, true));
+        string id = await f.Project("a");
+        var actual = new RuntimeDiagnostic(new("actual"), "artifact", "render", 0,
+            new(DiagnosticSeverity.Error, "ActualError", "controlled failure"));
+        f.Exporter.Failure = new("ActualFailure", "controlled", RuntimeDiagnosticSnapshot.FromArray([actual]));
+        AudioMatrixDto matrix = new("multitrack", [new("original", 0)], DefaultTrack: new("original", 0));
+        var started = await f.Registry.StartExportAsync("a", id, new("0", Metadata: f.Meta(), AudioMatrix: matrix));
+        Assert.True(started.Accepted, started.Error?.Message);
+        string jobId = started.Response!.JobId;
+        (await f.Exporter.Next()).Release.TrySetResult();
+        var job = await f.Terminal("a", jobId);
+        Assert.NotNull(job.FailureReportRef);
+        var native = f.Registry.ReadExportResult("a", jobId);
+        Assert.True(native.Accepted, native.Error?.Message);
+        Assert.Equal(job.FailureReportRef.Sha256, WorkerProtocol.ComputeSha256(native.Response!));
+        var visible = f.Registry.ReadExportResult("a", jobId, redactAudioHandle: true).Response!;
+        var report = JsonSerializer.Deserialize<ExportFailureReportDto>(visible, Json)!;
+        Assert.Empty(report.Input.Audio!.AssetId);
+        Assert.Equal(matrix.Tracks, report.Input.AudioMatrix!.Tracks);
+        Assert.Equal(matrix.DefaultTrack, report.Input.AudioMatrix.DefaultTrack);
+        var page = f.Registry.ReadExportDiagnostics("a", jobId, null, 1, redactAudioHandle: true).Response!;
+        Assert.Equal(WorkerProtocol.ComputeSha256(visible), page.ReportSha256);
+        Assert.Equal("ActualError", Assert.Single(page.Diagnostics).Code);
+        await f.Restart();
+        Assert.Equal(native.Response, f.Registry.ReadExportResult("new-bootstrap", jobId, recovered: true).Response);
+    }
+
+    [Fact]
     public async Task 导出任务保留预算超限详情和完整失败报告()
     {
         await using Fixture f = await Fixture.Create();

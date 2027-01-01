@@ -229,8 +229,25 @@
 
 /* 顶部 24px 迷你总览条 */
 .timeline-minimap {
+  position: relative;
   width: 100%;
   flex: none;
+}
+.annotation-range {
+  position: absolute;
+  top: 2px;
+  height: 5px;
+  pointer-events: none;
+}
+.annotation-marker {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  width: 10px;
+  height: 60%;
+  min-height: 10px;
+  padding: 0;
+  cursor: pointer;
 }
 
 .timeline-minimap-canvas {

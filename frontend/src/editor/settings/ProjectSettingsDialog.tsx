@@ -1,3 +1,4 @@
+import { ProjectCommitDraftProvider } from '../ui/commit-drafts';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AnalysisCapabilities, AnalysisProgress, ProjectCommand, ProjectResource, ProjectSessionSummary, ProjectSettings } from '../../protocol';
 import { client } from '../connection';
@@ -70,24 +71,26 @@ export function ProjectSettingsDialog(props: { session: EditorSession; open: boo
         </div>
       }
     >
-      <SettingsGroups focus={props.focus}>
-        <div className="settings-column">
-          <ProjectGroup session={session} summary={state.summary} />
-          {settings && <CanvasGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />}
-          {settings && <BackgroundGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} resources={resources} />}
-        </div>
-        {settings ? (
+      <ProjectCommitDraftProvider owner={session} target="settings" history={session.historyRevision}>
+        <SettingsGroups focus={props.focus}>
           <div className="settings-column">
-            <AudioGroup session={session} state={state} settings={settings} open={props.open} resources={resources} />
-            <DurationGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
-            <Group title={tr('settings.dialog.motionBlurGroup')} id="motionBlur">
-              <ProjectMotionBlur session={session} state={state} />
-            </Group>
+            <ProjectGroup session={session} summary={state.summary} />
+            {settings && <CanvasGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />}
+            {settings && <BackgroundGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} resources={resources} />}
           </div>
-        ) : (
-          <p className="hint muted">{tr('settings.dialog.unsupported')}</p>
-        )}
-      </SettingsGroups>
+          {settings ? (
+            <div className="settings-column">
+              <AudioGroup session={session} state={state} settings={settings} open={props.open} resources={resources} />
+              <DurationGroup session={session} settings={settings} readOnly={state.summary.isReadOnly} />
+              <Group title={tr('settings.dialog.motionBlurGroup')} id="motionBlur">
+                <ProjectMotionBlur session={session} state={state} />
+              </Group>
+            </div>
+          ) : (
+            <p className="hint muted">{tr('settings.dialog.unsupported')}</p>
+          )}
+        </SettingsGroups>
+      </ProjectCommitDraftProvider>
     </Dialog>
   );
 }
@@ -176,7 +179,7 @@ function ProjectGroup({ session, summary }: { session: EditorSession; summary: P
         value={name}
         disabled={!can}
         validate={checkProjectName}
-        onCommit={(v) => void send(session, { type: 'project.rename', name: v }, tr('settings.project.renamedToast', { name: v.trim() }))}
+        onCommit={(v) => send(session, { type: 'project.rename', name: v }, tr('settings.project.renamedToast', { name: v.trim() }))}
       />
       <p>{tr('settings.project.renameNote')}</p>
       <dl className="dl settings-facts">
@@ -240,9 +243,9 @@ function CanvasGroup({ session, settings, readOnly }: GroupProps) {
   const canRate = !readOnly && session.supportsCommand('composition.setFrameRate');
 
   const setSize = (width: number, height: number) =>
-    void send(session, { type: 'composition.setCanvasSize', width, height }, tr('settings.canvas.sizeChangedToast', { width, height }));
+    send(session, { type: 'composition.setCanvasSize', width, height }, tr('settings.canvas.sizeChangedToast', { width, height }));
   const setRate = (numerator: number, denominator: number) =>
-    void send(session, { type: 'composition.setFrameRate', numerator, denominator }, tr('settings.canvas.rateChangedToast', { rate: formatFrameRate({ numerator, denominator }) }));
+    send(session, { type: 'composition.setFrameRate', numerator, denominator }, tr('settings.canvas.rateChangedToast', { rate: formatFrameRate({ numerator, denominator }) }));
 
   return (
     <Group title={tr('settings.canvas.group')} id="canvas">
@@ -310,7 +313,7 @@ function CanvasGroup({ session, settings, readOnly }: GroupProps) {
           }}
           onCommit={(v) => {
             const parsed = parseFrameRate(v);
-            if (parsed.ok) setRate(parsed.value.numerator, parsed.value.denominator);
+            if (parsed.ok) return setRate(parsed.value.numerator, parsed.value.denominator);
           }}
         />
       )}
@@ -626,7 +629,7 @@ function DurationGroup({ session, settings, readOnly }: GroupProps) {
         }}
         onCommit={(v) => {
           const us = parseTime(v);
-          if (us !== null && us > 0) void send(session, { type: 'composition.setOutputDuration', durationUs: toMicros(us) }, tr('settings.duration.customChangedToast', { time: formatTime(us) }));
+          if (us !== null && us > 0) return send(session, { type: 'composition.setOutputDuration', durationUs: toMicros(us) }, tr('settings.duration.customChangedToast', { time: formatTime(us) }));
         }}
       />
       <p>{tr('settings.duration.snapshotNote')}</p>

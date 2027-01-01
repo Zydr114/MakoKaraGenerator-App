@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
+using MakoKaraGenerator.TestSupport;
 
 namespace MakoKaraGenerator.Runtime.Hosting.Tests;
 
@@ -113,6 +114,33 @@ public sealed class AudioMatrixTests
         Assert.Throws<ArgumentException>(() => AudioExportPlanner.Create(new("multitrack", [])));
         Assert.Throws<ArgumentException>(() => AudioExportPlanner.Create(new("multitrack", [new("original", 13)])));
         Assert.Throws<ArgumentException>(() => AudioExportPlanner.Create(new("multitrack", [new("guide", 0)], GuideGainDb: double.NaN)));
+    }
+
+    [Fact]
+    public async Task DelegatedPublicationChecksAuthorityAndTrustsOnlyBundledDownloadIds()
+    {
+        using TemporaryDirectory temp = new();
+        var store = new AudioModelStore(temp.Path);
+        var model = new MdxModelDto("local", "Local", WorkerProtocol.ComputeSha256([1, 2, 3]),
+            5120, 2048, 256, 1, "Instrumental", "stage1");
+        Assert.True(store.IsBundledDownload("uvr-inst-hq3"));
+        Assert.False(store.IsBundledDownload(model.Id));
+        Assert.Throws<ResourceStoreException>(() => store.Register(model, () => false));
+        Assert.Throws<ArgumentException>(() => store.Get(model.Id));
+        store.Register(model, () => true);
+        int checks = 0;
+        await Assert.ThrowsAsync<ResourceStoreException>(() => store.ImportAsync(model.Id, new MemoryStream([1, 2, 3]),
+            CancellationToken.None, () => ++checks == 1));
+        Assert.False(store.IsAvailable(model));
+        Assert.Empty(Directory.GetFiles(Path.Combine(temp.Path, "audio-models"), "*.part"));
+        await Assert.ThrowsAsync<ResourceStoreException>(() => store.DownloadAsync("uvr-inst-hq3", CancellationToken.None, () => false));
+
+        // A manually changed profile cannot turn an uploaded model into an alternate network origin.
+        var metadata = Path.Combine(temp.Path, "audio-models", model.Id + ".json");
+        File.WriteAllBytes(metadata, JsonSerializer.SerializeToUtf8Bytes(model with { DownloadUrl = "https://example.invalid/model" }));
+        var restarted = new AudioModelStore(temp.Path);
+        Assert.False(restarted.IsBundledDownload(model.Id));
+        await Assert.ThrowsAsync<ArgumentException>(() => restarted.DownloadAsync(model.Id, CancellationToken.None, () => true));
     }
 
     [Fact]

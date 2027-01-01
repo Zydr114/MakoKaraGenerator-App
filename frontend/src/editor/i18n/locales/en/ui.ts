@@ -47,6 +47,8 @@ export const uiEn: Record<keyof typeof uiZhCN, string> = {
   'ui.dialogs.reorderKeepOriginal': 'Keep each token’s original timing',
   'ui.dialogs.required': 'Cannot be empty',
   'ui.toast.close': 'Dismiss notification',
+  'ui.field.commit.conflict': 'This item has been modified. Press Enter to use your draft, or Esc to use the latest value.',
+  'ui.field.commit.retry': 'Could not save. Press Enter to retry, or Esc to discard the draft.',
   'ui.field.number.invalid': 'Please enter a number.',
   'ui.field.number.integer': 'Please enter an integer.',
   'ui.field.number.greaterThan': 'Must be greater than {value}.',

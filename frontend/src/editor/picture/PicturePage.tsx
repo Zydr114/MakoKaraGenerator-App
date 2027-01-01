@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { usePictureAppearance, type AppearancePageProps } from '../appearance/AppearancePanels';
 import { NoAudioBar } from '../audio/NoAudioBar';
 import { Transport } from '../audio/Transport';
+import type { McpGrantStore } from '../collaboration/mcp-grants';
+import { usePictureReview } from '../collaboration/ReviewDesk';
 import { clipTarget, lineTarget, tokenTarget, type AppearanceTarget } from '../model/appearance-targets';
 import type { ContentTrack } from '../model/unified-tracks';
 import type { Selection } from '../model/lyrics';
@@ -20,7 +22,7 @@ import type { PictureSelection } from './picture-selection';
 import { usePictureKeys } from './picture-keys';
 import '../theme/picture.css';
 
-type PicturePageProps = AppearancePageProps & { selection: PictureSelection };
+type PicturePageProps = AppearancePageProps & { selection: PictureSelection; mcp?: McpGrantStore };
 
 const EMPTY: readonly AppearanceTarget[] = [];
 
@@ -120,7 +122,11 @@ export function PicturePage(props: PicturePageProps) {
     else if (track.kind === 'textBlock') selection.node(id);
     else if (track.kind === 'prelude') selection.selectLeadIn(id, track.branchId);
   }, [selection]);
-  usePictureKeys(props, selection, orch.onDelete);
+  const review = usePictureReview(session, audio, props.mcp, enabled ? only : undefined, showingTrial || style.fillActive);
+  useLayoutEffect(() => {
+    if (review.active) orch.revealSideRef.current?.('right');
+  }, [review.active, review.selected, orch.revealSideRef]);
+  usePictureKeys(props, selection, orch.onDelete, review.active, review.history);
 
   const inspector = focus.kind === 'reselect'
     ? <div className="picture-reselect" role="status">{focus.message}</div>
@@ -132,27 +138,30 @@ export function PicturePage(props: PicturePageProps) {
   return (
     <WorkLayout
       page="picture" className="picture" stage="center"
+      top={review.bar}
       revealSideRef={orch.revealSideRef}
       left={{ label: '画面对象', content: <ObjectBrowser revealViewRef={revealViewRef} revealSideRef={orch.revealSideRef} initialView={initialView}
-        lyrics={<PictureLyrics session={session} selection={selection} store={orchestration} parts={orch} audio={audio}>
+        lyrics={<PictureLyrics session={session} selection={selection} store={orchestration} parts={orch} audio={review.history ? null : audio}>
           {style.browser}
         </PictureLyrics>}
         structure={orch.structure} assignment={orch.assignment} /> }}
       center={
         <section className="orch-canvas stage-canvas">
-          <SceneCanvas {...orch.canvasProps} onFocusLine={line => selection.lines([line.lineId], line.lineId, line.branchId)}
+          {review.canvas ?? <SceneCanvas {...orch.canvasProps} onFocusLine={line => selection.lines([line.lineId], line.lineId, line.branchId)}
             picture={{
               drag: enabled && (only?.kind === 'line' || only?.kind === 'node') ? only.kind : 'none',
               replacement, warning: style.warning, replay: style.replay,
               onLayout: style.fillActive ? undefined : () => { store.endTrial(); setShowTrial(false); },
-            }} />
+            }} />}
         </section>
       }
-      right={{ label: '画面属性', quickPanel: style.quickPanel, content: inspector }}
-      timeline={!!audio}
-      dock={<>
+      right={review.active ? { label: '画面批注', content: review.inspector }
+        : { label: '画面属性', quickPanel: style.quickPanel, content: inspector }}
+      timeline={!review.history && !!audio}
+      dock={review.history ? undefined : <>
         <NoAudioBar session={session} />
         {audio && <Timeline key={state.summary.audioAssetId} audio={audio} page="picture" session={session}
+          annotationMarkers={review.markers}
           orchestration={orchestration} selectionBranchId={scene.branchId} selection={anchor}
           frameRate={session.frameRate} marked={marked} onSelect={pick} onSelectLines={box}
           selectedBands={orch.selectedBands} onSelectBand={band}

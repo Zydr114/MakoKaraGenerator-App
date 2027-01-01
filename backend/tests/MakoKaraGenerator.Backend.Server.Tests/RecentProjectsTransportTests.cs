@@ -65,6 +65,7 @@ public sealed class RecentProjectsTransportTests
         builder.Services.AddSingleton(frames);
         builder.Services.AddSingleton(diagnostics);
         builder.Services.AddSingleton(DesktopConsumerIdentity.Create(consumerId, secret, "123")!);
+        ServerEndpoints.AddMakoMcp(builder.Services);
         await using WebApplication app = builder.Build();
         ServerEndpoints.Configure(app);
         await app.StartAsync();

@@ -66,10 +66,15 @@ public sealed partial class ProjectSessionRegistry
     /// <summary>Capture an immutable branch at the exact current revision and retain its actual Core assessment.</summary>
     public Task<BackendOperationResult<LyricsExportPlanResponse>> PlanLyricsExportAsync(string clientId, string sessionId,
         LyricsExportPlanRequest request, CancellationToken cancellationToken = default) =>
-        Receipts.ExecuteAsync(clientId, request.Metadata, $"project-sessions:{sessionId}:lyrics-export-plans", request with { Metadata = null },
-            () => PlanLyricsExportCoreAsync(clientId, sessionId, request), cancellationToken);
+        PlanLyricsExportAsync(clientId, sessionId, request, null, cancellationToken);
 
-    private async Task<BackendOperationResult<LyricsExportPlanResponse>> PlanLyricsExportCoreAsync(string clientId, string sessionId, LyricsExportPlanRequest request)
+    public Task<BackendOperationResult<LyricsExportPlanResponse>> PlanLyricsExportAsync(string clientId, string sessionId,
+        LyricsExportPlanRequest request, Func<bool>? canPublish, CancellationToken cancellationToken = default) =>
+        Receipts.ExecuteAsync(clientId, request.Metadata, $"project-sessions:{sessionId}:lyrics-export-plans", request with { Metadata = null },
+            () => PlanLyricsExportCoreAsync(clientId, sessionId, request, canPublish), cancellationToken);
+
+    private async Task<BackendOperationResult<LyricsExportPlanResponse>> PlanLyricsExportCoreAsync(string clientId, string sessionId,
+        LyricsExportPlanRequest request, Func<bool>? canPublish)
     {
         if (!ValidLyricsOptions(request) || request.Scope is not ("branch" or "document")
             || request.Scope == "branch" && string.IsNullOrWhiteSpace(request.BranchId)
@@ -133,6 +138,8 @@ public sealed partial class ProjectSessionRegistry
             try
             {
                 if (CheckLyricsRevision(session, request.ExpectedRevision) is { } error) return BackendOperationResult<LyricsExportPlanResponse>.Rejected(error);
+                if (canPublish?.Invoke() == false)
+                    return Reject<LyricsExportPlanResponse>(BackendErrorCode.ReadOnlySession, "授权或批准状态已改变，未发布歌词导出结果。");
                 lock (_lyricsExportGate)
                 {
                     response = response with { ExpiresAtUtc = _timeProvider.GetUtcNow().AddSeconds(FileLyricsLimits.LifetimeSeconds) };
@@ -148,10 +155,15 @@ public sealed partial class ProjectSessionRegistry
     /// <summary>Execute the accepted plan without modifying the project, revision, history or dirty state.</summary>
     public Task<BackendOperationResult<LyricsExportResponse>> ExportLyricsAsync(string clientId, string sessionId,
         LyricsExportRequest request, CancellationToken cancellationToken = default) =>
-        Receipts.ExecuteAsync(clientId, request.Metadata, $"project-sessions:{sessionId}:lyrics-exports", request with { Metadata = null },
-            () => ExportLyricsCoreAsync(clientId, sessionId, request), cancellationToken);
+        ExportLyricsAsync(clientId, sessionId, request, null, cancellationToken);
 
-    private async Task<BackendOperationResult<LyricsExportResponse>> ExportLyricsCoreAsync(string clientId, string sessionId, LyricsExportRequest request)
+    public Task<BackendOperationResult<LyricsExportResponse>> ExportLyricsAsync(string clientId, string sessionId,
+        LyricsExportRequest request, Func<bool>? canPublish, CancellationToken cancellationToken = default) =>
+        Receipts.ExecuteAsync(clientId, request.Metadata, $"project-sessions:{sessionId}:lyrics-exports", request with { Metadata = null },
+            () => ExportLyricsCoreAsync(clientId, sessionId, request, canPublish), cancellationToken);
+
+    private async Task<BackendOperationResult<LyricsExportResponse>> ExportLyricsCoreAsync(string clientId, string sessionId,
+        LyricsExportRequest request, Func<bool>? canPublish)
     {
         if (string.IsNullOrWhiteSpace(request.PlanId)) return Reject<LyricsExportResponse>(BackendErrorCode.InvalidRequest, "planId不能为空。");
         if (!TryGet(clientId, sessionId, out ProjectSession session)) return BackendOperationResult<LyricsExportResponse>.Rejected(MissingSessionError(sessionId));
@@ -195,6 +207,8 @@ public sealed partial class ProjectSessionRegistry
             try
             {
                 if (CheckLyricsRevision(session, request.ExpectedRevision) is { } error) return BackendOperationResult<LyricsExportResponse>.Rejected(error);
+                if (canPublish?.Invoke() == false)
+                    return Reject<LyricsExportResponse>(BackendErrorCode.ReadOnlySession, "授权或批准状态已改变，未发布歌词导出结果。");
                 lock (_lyricsExportGate)
                 {
                     if (!_lyricsPlans.TryGetValue(request.PlanId, out RetainedLyricsPlan? current) || !ReferenceEquals(current, plan))

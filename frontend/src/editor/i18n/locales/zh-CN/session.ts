@@ -50,6 +50,7 @@ export const sessionZhCN = {
   'session.files.opening': '正在打开 {path}',
   'session.files.openingReadOnly': '正在只读打开 {path}',
   'session.files.saving': '正在保存',
+  'session.files.saveProjectChanged': '工程已变化，请检查后重新保存。',
   'session.files.closing': '正在关闭',
   'session.files.jobProgress': '{kind}：{state}',
   'session.files.outcomeUnknown': '结果未知：请稍候再查看工程状态。',

@@ -73,7 +73,8 @@ internal sealed partial class TemplateLibraryCoordinator
 
     /// <summary>预检对象只能成功消费一次；回执重放保留一次CAS与同一新身份映射。</summary>
     internal Task<BackendOperationResult<TemplateImportResponse>> ImportTemplatesAsync(string clientId, string libraryId,
-        TemplateImportRequest request, CancellationToken cancellationToken = default) =>
+        TemplateImportRequest request, Func<Task<BackendErrorResponse?>>? beforeCommit = null,
+        CancellationToken cancellationToken = default) =>
         _receipts.ExecuteAsync(clientId, request.Metadata, $"template-libraries:{libraryId}:imports", request with { Metadata = null },
             () => RunTemplateTransferAsync(clientId, false, async () =>
             {
@@ -98,6 +99,8 @@ internal sealed partial class TemplateLibraryCoordinator
                         new TemplateImportIdentityDto(item.Id, prepared.Templates[destination.Templates.Length + index].Id))];
                     var response = new TemplateImportResponse(libraryId, TemplateRevision(destination), new string('f', 64), prepared.Changed, identities);
                     CheckTransferReceipt(response);
+                    if (beforeCommit is not null && await beforeCommit().ConfigureAwait(false) is { } blocked)
+                        return BackendOperationResult<TemplateImportResponse>.Rejected(blocked);
                     var committed = await _templateLibrary.CommitPreparedAsync(prepared).ConfigureAwait(false);
                     lock (_transferGate) _templateImports.Remove(request.PreflightId);
                     return BackendOperationResult<TemplateImportResponse>.Success(response with { Revision = TemplateRevision(committed) });

@@ -11,6 +11,11 @@ function isAbsolutePath(value) {
   return typeof value === 'string' && path.isAbsolute(value) && !value.includes('\0');
 }
 
+// 普通工程选择和拖入不能申请专供 Agent 导入的目录句柄。
+function requireProjectAccess(access) {
+  if (access !== 'read' && access !== 'readWrite') throw new Error('无效的工程访问模式。');
+}
+
 function projectFileName(defaultName) {
   const name = (typeof defaultName === 'string' ? defaultName.trim() : '')
     .replace(projectExtension, '')
@@ -55,6 +60,7 @@ function createDesktopProjectFiles({ dialog, shell, getWindow, getConfig, defaul
   }
 
   async function pickProject({ clientId, access = 'readWrite' }, options) {
+    requireProjectAccess(access);
     const { canceled, filePaths } = await dialog.showOpenDialog(getWindow(), {
       defaultPath: lastUsedDirectory,
       ...options,
@@ -75,6 +81,17 @@ function createDesktopProjectFiles({ dialog, shell, getWindow, getConfig, defaul
       title: '打开工程文件夹',
       properties: ['openDirectory'],
     }),
+
+    async pickMcpImportDirectory({ clientId }) {
+      const { canceled, filePaths } = await dialog.showOpenDialog(getWindow(), {
+        title: '选择允许 Agent 读取的素材目录',
+        buttonLabel: '选择导入目录',
+        properties: ['openDirectory'],
+      });
+      if (canceled || !filePaths[0]) return null;
+      // 不调用 rememberDialogPath，避免连带授予工程快速保存权限。
+      return requestGrant(clientId, filePaths[0], 'mcpImport');
+    },
 
     async pickSaveProject({ clientId, defaultName, currentPath, title }) {
       const { canceled, filePath } = await dialog.showSaveDialog(getWindow(), {
@@ -106,6 +123,7 @@ function createDesktopProjectFiles({ dialog, shell, getWindow, getConfig, defaul
     },
 
     async grantDroppedPath({ clientId, droppedPath, access = 'readWrite' }) {
+      requireProjectAccess(access);
       if (!isAbsolutePath(droppedPath)) throw new Error('无法读取拖入文件的路径。');
       lastUsedDirectory = path.dirname(path.resolve(droppedPath));
       return requestGrant(clientId, droppedPath, access);

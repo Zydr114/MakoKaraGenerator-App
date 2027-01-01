@@ -39,7 +39,7 @@ export const studioLayout = {
 
 ## 工作区
 
-先应用 `workspace`，再逐项应用 `pages` 中的页面设置。页面名为 `lyrics`（歌词）、`picture`（实验画面）、`orchestration`（编排）、`appearance`（外观）和 `library`（样式库）。页面没有提供的区域不会凭空出现，例如歌词没有右栏，样式库没有底部区。
+先应用 `workspace`，再逐项应用 `pages` 中的页面设置。页面名为 `lyrics`（歌词）、`picture`（画面）、`orchestration`（旧版编排）、`appearance`（旧版外观）和 `library`（样式库）。页面没有提供的区域不会凭空出现，例如歌词没有右栏，样式库没有底部区。
 
 | 字段 | 作用和默认值 |
 | --- | --- |

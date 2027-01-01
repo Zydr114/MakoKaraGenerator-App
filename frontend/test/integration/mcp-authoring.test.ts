@@ -1,8 +1,8 @@
 // 显式设置 MAKO_MKFX_CLI 为本次发布的 mkfx 路径时，必须完成真实 CLI 与 GPU 的整条链路。
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { constants, copyFile, readFile, unlink, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it, vi } from 'vitest';
 import { MakoClient, MemoryIdentityStore } from '../../src/client';
@@ -26,7 +26,7 @@ const cli = cliPath ? resolve(cliPath) : 'mkfx';
 
 async function packEffect(cwd: string, output: string) {
   await run(cli, ['pack', 'DemoMcp', '--strict', '-o', output], { cwd, timeout: 60_000, windowsHide: true });
-  return readFile(join(cwd, output, 'DemoMcp.mkfx'));
+  return join(cwd, output, 'DemoMcp.mkfx');
 }
 
 async function initEffect(cwd: string) {
@@ -55,19 +55,28 @@ async function changeSource(cwd: string) {
 
 type Round = { bindingId: string; roundId: string; expectedRevision: string };
 
-async function compilePackage(remote: ReturnType<typeof agent>, round: Round, version: string, bytes: Buffer) {
+async function compilePackage(remote: ReturnType<typeof agent>, round: Round, version: string, archive: string, inboxPath: string) {
   const { bindingId } = round;
-  const upload = { ...round, fileName: 'DemoMcp.mkfx' };
-  const first = { ...upload, operationId: version + '-import-start', base64: bytes.subarray(0, 1024).toString('base64'), final: false };
-  const partial = await remote.invoke('mako_asset_import', first);
-  expect(partial.offset).toBe(1024);
-  expect(await remote.invoke('mako_asset_import', first)).toEqual(partial);
-  const asset: AssetResponse = await remote.invoke('mako_asset_import', {
-    ...upload, operationId: version + '-import-finish', uploadId: partial.uploadId, offset: partial.offset,
-    base64: bytes.subarray(partial.offset).toString('base64'),
-  });
-  expect(asset).toMatchObject({ size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
+  expect(isAbsolute(inboxPath)).toBe(true);
+  const bytes = await readFile(archive);
+  const expectedSha256 = createHash('sha256').update(bytes).digest('hex');
+  const relativePath = basename(archive);
+  const copy = join(inboxPath, relativePath);
+  const request = { ...round, operationId: version + '-import', relativePath, expectedSha256 };
+  let asset: AssetResponse;
+  await copyFile(archive, copy, constants.COPYFILE_EXCL);
+  try {
+    asset = await remote.invoke('mako_asset_import', request);
+  } finally {
+    await unlink(copy);
+  }
+  // 清理临时副本后，重试和编译仍只使用本次导入的素材。
+  expect(asset).toMatchObject({ fileName: relativePath, size: bytes.length, sha256: expectedSha256 });
+  expect(await remote.invoke('mako_asset_import', request)).toEqual(asset);
   const packageAssetId = asset.assetId;
+  const block = await remote.invoke('mako_asset_read', { bindingId, assetId: packageAssetId });
+  expect(block).toMatchObject({ final: true, size: bytes.length, sha256: expectedSha256 });
+  expect(Buffer.from(block.base64, 'base64').equals(bytes)).toBe(true);
   const inspected: EffectPackageInspectResponse = await remote.invoke('mako_mkfx_inspect', { bindingId, packageAssetId });
   expect(inspected).toMatchObject({ structureValid: true, packageId, reference: { kind: 'asset', packageAssetId } });
   expect(inspected.exports.some(e => e.id === exportId)).toBe(true);
@@ -176,8 +185,8 @@ it.for(['MCP', 'CLI'])('本机 Agent 用 %s 制作模板，按区间批注改源
     const gpu = backends.some(b => b.renderBackend === 'gpu' && b.available);
     if (!gpu && !cliPath) return ctx.skip('SDK v2 预演需要 GPU');
     expect(gpu, '显式请求真实 CLI 联调时需要 GPU').toBe(true);
-    const bytes = mode === 'CLI' ? await initEffect(backend.profile) : undefined;
-    if (mode === 'CLI' && !bytes) return ctx.skip('未安装 mkfx。可用 MAKO_MKFX_CLI 指定发布产物');
+    const archive = mode === 'CLI' ? await initEffect(backend.profile) : undefined;
+    if (mode === 'CLI' && !archive) return ctx.skip('未安装 mkfx。可用 MAKO_MKFX_CLI 指定发布产物');
 
     const { id, revision } = await createTimedProject(client);
     const grant = await client.mcp.createGrant(id, true, { local: true, allowLibrary: true, port: await testMcpPort() });
@@ -206,7 +215,8 @@ it.for(['MCP', 'CLI'])('本机 Agent 用 %s 制作模板，按区间批注改源
       expect(peaks.peaks[0][0]).toBeLessThanOrEqual(peaks.peaks[0][1]);
     }
     const author = draftAuthor(remote);
-    const inspected = bytes ? await compilePackage(remote, round, 'original', bytes) : await author(round, 'original');
+    const inspected = archive ? await compilePackage(remote, round, 'original', archive, attached.localFiles.inboxPath)
+      : await author(round, 'original');
 
     const list = async (libraryId: string): Promise<TemplateListResponse> =>
       remote.invoke('mako_template_read', { bindingId, view: 'list', libraryId });
@@ -312,7 +322,7 @@ it.for(['MCP', 'CLI'])('本机 Agent 用 %s 制作模板，按区间批注改源
       submittedReviewRevision: submitted.submittedReviewRevision,
     });
     const secondRound = { ...firstRound, roundId: second.roundId };
-    const revised = bytes ? await compilePackage(remote, secondRound, 'revised', await changeSource(backend.profile))
+    const revised = archive ? await compilePackage(remote, secondRound, 'revised', await changeSource(backend.profile), attached.localFiles.inboxPath)
       : await author(secondRound, 'revised');
     expect(revised.packageRevision).not.toBe(inspected.packageRevision);
 

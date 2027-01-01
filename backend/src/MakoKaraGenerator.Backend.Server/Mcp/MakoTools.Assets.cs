@@ -15,7 +15,6 @@ internal sealed partial class McpGrant
     internal sealed record Upload(string Id, string RoundId, string Revision, string Name, string Kind, MemoryStream Bytes);
     internal Upload? PendingUpload { get; set; }
     internal ConcurrentDictionary<string, string> AssetKinds { get; } = new(StringComparer.Ordinal);
-    internal ConcurrentDictionary<string, byte> PackageAssets { get; } = new(StringComparer.Ordinal);
     internal bool OwnsAsset(string? assetId, string kind) =>
         !string.IsNullOrWhiteSpace(assetId) && AssetKinds.TryGetValue(assetId, out var actual) && actual == kind;
 }
@@ -104,11 +103,7 @@ internal sealed partial class MakoTools
             if (await LibraryHeadAsync(grant, expectedRevision, canWrite).ConfigureAwait(false) is { } error)
                 return BackendOperationResult<AssetResponse>.Rejected(error);
             var asset = await projects.UploadAssetAsync(grant.Owner, NewFrameMetadata(), upload, CancellationToken.None).ConfigureAwait(false);
-            if (asset.Accepted)
-            {
-                grant.AssetKinds.TryAdd(asset.Response!.AssetId, kind);
-                if (kind == "mkfx") grant.PackageAssets.TryAdd(asset.Response.AssetId, 0);
-            }
+            if (asset.Accepted) grant.AssetKinds.TryAdd(asset.Response!.AssetId, kind);
             return asset;
         }
         catch (ResourceStoreException error)

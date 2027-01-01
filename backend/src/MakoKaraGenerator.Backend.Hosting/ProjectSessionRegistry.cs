@@ -355,8 +355,22 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
     }
 
     /// <summary>在会话唯一写者内执行具名工程命令。</summary>
-    public async Task<ProjectCommandExecutionResult> ExecuteCommandAsync(
-        string clientId, string sessionId, ProjectCommandRequest? request, CancellationToken cancellationToken = default)
+    public Task<ProjectCommandExecutionResult> ExecuteCommandAsync(
+        string clientId, string sessionId, ProjectCommandRequest? request, CancellationToken cancellationToken = default) =>
+        ExecuteCommandCoreAsync(clientId, sessionId, request, null, cancellationToken);
+
+    /// <summary>委托编辑只接收原子批次。在真实工程 Writer 内重新确认授权，覆盖候选准备期间的撤权。</summary>
+    public Task<ProjectCommandExecutionResult> ExecuteDelegatedEditsAsync(string clientId, string sessionId,
+        ProjectCommandRequest request, Func<bool> canCommit, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(canCommit);
+        if (request?.Command is not ApplyProjectEditsCommandDto)
+            return Task.FromResult(ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.InvalidRequest, "委托编辑必须是原子批次。")));
+        return ExecuteCommandCoreAsync(clientId, sessionId, request, canCommit, cancellationToken);
+    }
+
+    private async Task<ProjectCommandExecutionResult> ExecuteCommandCoreAsync(
+        string clientId, string sessionId, ProjectCommandRequest? request, Func<bool>? canCommit, CancellationToken cancellationToken)
     {
         if (request is null)
             return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.InvalidRequest, "命令请求不能为空。"));
@@ -372,7 +386,7 @@ public sealed partial class ProjectSessionRegistry : IDisposable, IAsyncDisposab
                     return BackendOperationResult<ProjectCommandResponse>.Rejected(MissingSessionError(sessionId));
                 if (canonicalRequest.Command is ApplyProjectEditsCommandDto)
                 {
-                    var edits = await ExecuteApplyEditsAsync(clientId, session, canonicalRequest).ConfigureAwait(false);
+                    var edits = await ExecuteApplyEditsAsync(clientId, session, canonicalRequest, canCommit).ConfigureAwait(false);
                     return edits.Accepted ? BackendOperationResult<ProjectCommandResponse>.Success(edits.Response!)
                         : BackendOperationResult<ProjectCommandResponse>.Rejected(edits.Error!);
                 }

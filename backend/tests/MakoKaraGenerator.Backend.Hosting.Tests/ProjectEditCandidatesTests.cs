@@ -11,6 +11,28 @@ namespace MakoKaraGenerator.Backend.Hosting.Tests;
 public sealed class ProjectEditCandidatesTests
 {
     [Fact]
+    public async Task 委托在候选准备期间撤销时不提交也不能用旧回执重放()
+    {
+        using var f = await Fixture.Create();
+        var before = f.Session.Workspace.Project;
+        bool authorized = true;
+        f.Registry.EditPreparationCheckpoint = () => { authorized = false; return Task.CompletedTask; };
+        ProjectCommandRequest request = new("0", new ApplyProjectEditsCommandDto([new RenameProjectCommandDto("agent")]),
+            "delegation", "host", f.Clock.GetUtcNow().AddMinutes(1));
+        var id = f.Session.ProjectSessionId;
+        var first = await f.Registry.ExecuteDelegatedEditsAsync("client", id, request, () => authorized);
+        Assert.False(authorized);
+        Assert.Equal(BackendErrorCode.UnauthorizedClient, first.Error!.Code);
+        var retry = await f.Registry.ExecuteDelegatedEditsAsync("client", id, request, () => true);
+        Assert.Equal(first.Error, retry.Error);
+        var bypass = await f.Registry.ExecuteDelegatedEditsAsync("client", id,
+            request with { Command = new RenameProjectCommandDto("bypass") }, () => true);
+        Assert.Equal(BackendErrorCode.InvalidRequest, bypass.Error!.Code);
+        Assert.Same(before, f.Session.Workspace.Project);
+        Assert.Equal(0, f.Session.Workspace.History.UndoCount);
+    }
+
+    [Fact]
     public async Task 清除背景候选保原图片租约且批量应用可一次撤销重做恢复图片()
     {
         using var f = await Fixture.Create();

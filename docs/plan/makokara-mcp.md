@@ -68,18 +68,18 @@ flowchart LR
 
 | 位置 | 改动与边界 |
 | --- | --- |
-| `Backend.Server` | 注册官方 C# SDK、精确映射 `/mcp`、拆分两种认证、维护传输大小限制、错误和二进制投影。最初可放在 `Mcp/` 命名空间内 |
+| `Backend.Server` | 注册官方 C# SDK、精确映射 `/mcp`、拆分两种认证、维护传输大小限制、错误和二进制投影。实现集中在 `Mcp/` 目录 |
 | `Backend.Hosting` | 引入委托授权、轮次协调、恢复点和审片制品存储。继续调用既有 `ProjectSessionRegistry`、作者 / 模板服务和任务队列 |
 | `Backend.Contracts`、`backend/tools/backend-api-contract/`、`frontend/src/protocol/` | 只为新增 GUI 可见的协作状态、命令、事件和内容接口补合同。现有命令和 DTO 直接复用 |
 | `frontend/src/editor/` | 设置页管理连接，画面工作区按需启用批注。复用工程同步、时间轴、几何、设备选择和播放控件 |
 | `desktop/`、`scripts/` | 提供当前实例的连接配置、可选稳定启动入口和双端打包校验。浏览器版不依赖 Electron IPC |
-| `devkit/`（拟新增） | 独立 CLI、测试、Skills 与安装脚本。Server、Worker、GUI 均不引用 CLI 可执行项目 |
+| `devkit/` | 独立 CLI、测试、Skills 与安装脚本。Server、Worker、GUI 均不引用 CLI 可执行项目 |
 
 **为什么这样拆。** 第二个普通 HTTP client 会收到 404，无法操作 GUI 未保存的工程。共享 GUI 的 access / resume token 会把整个客户端和其他工程一并交出去。直接修改 `Project`、脚本文件或工程包会丢失回执、历史、资源租约和事件。通用 `http_request(method,url,body)` 也无法表达具体授权。上述四条路径都不采用。
 
 ### 2.1 MCP 传输和连接
 
-采用 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog) 和 [官方 C# SDK 2.x](https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.0.0)，在技术验证阶段锁定通过测试的补丁版本。通过 [ModelContextProtocol.AspNetCore](https://csharp.sdk.modelcontextprotocol.io/v2/concepts/transports/transports.html) 在现有 Kestrel 上注册无状态 Streamable HTTP。测试新版 `server/discover`、按请求携带的版本和方法头，同时验证目标客户端仍使用的 2025-11-25 初始化流程。不要把 `Mcp-Session-Id`、TCP 连接或一次 `tools/list` 当成协作会话。
+采用 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog) 和 [官方 C# SDK 2.x](https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.0.0)，仓库锁定 2.5.0。通过 [ModelContextProtocol.AspNetCore](https://csharp.sdk.modelcontextprotocol.io/v2/concepts/transports/transports.html) 在同一进程的独立 Kestrel 监听器上注册无状态 Streamable HTTP。与 GUI 共享应用服务，首个授权开启监听，最后一个授权失效后释放端口。测试新版 `server/discover`、按请求携带的版本和方法头，同时验证目标客户端仍使用的 2025-11-25 初始化流程。不要把 `Mcp-Session-Id`、TCP 连接或一次 `tools/list` 当成协作会话。
 
 1. **授权范围**。打开工程，在「设置 → Agent 连接」选择权限并开启。默认允许编辑当前可写工程，模板库单独开启。服务仅监听 `127.0.0.1`，MCP 端口默认 27643，范围 1024–65535。成功开启后保存端口偏好。端口冲突由用户明确选择，不能静默换端口。其他实例应使用各自的端口。
 2. **入口隔离**。动态 GUI 端口继续负责 GUI HTTP。独立 MCP 入口只接受 `/mcp`。免令牌授权期间其他本机原生程序也有相同访问范围，关闭或失效后不能续用旧绑定。保留可选的独立 4 小时令牌。
@@ -286,7 +286,7 @@ mkfx inspect dist/ChorusFx.mkfx --json
 | D1 工具链回迁 | 纯迁移、公共引用、两份 Skill、独立构建 / 发布与安装验证，可与 P0–P3 并行 | 旧 CLI 测试全部通过。两平台单文件脱离 App 和系统 SDK 可用，五类骨架均通过严格编译与打包，App 干净安装无 CLI |
 | P4 完整工作流 | D1 + P3 后共享脚手架、纯 MCP 写包、区间批注、上一轮对比及剩余等权功能 | 有 / 无 CLI 的 Agent 分别从零完成定制。逐项核对 HTTP 和 GUI 动作表、覆盖全部支持的命令与授权边界，复审两轮以上直至人类批准 |
 
-**端到端验收场景**。打开尚未保存的双行工程，让 Agent 把第 12 句上移，保留所有时间。生成审片后，用户框出遮挡，要求仅减弱这句的辉光，同时批准另一句。Agent 在下一轮读取原帧和两项决定，修正目标，提交同一时刻的前后对比。核实原打轴、其他句、人工修改、保存位置与已批准片段未被意外改变。最后断开连接，确认协作页隐藏，用户仍可独立保存、恢复和导出。
+**端到端验收场景**。打开尚未保存的双行工程，让 Agent 把第 12 句上移，保留所有时间。生成审片后，用户框出遮挡，要求仅减弱这句的辉光，同时批准另一句。Agent 在下一轮读取原帧和两项决定，修正目标，提交同一时刻的前后对比。核实原打轴、其他句、人工修改、保存位置与已批准片段未被意外改变。最后断开连接，确认画面工作区的批注入口隐藏，用户仍可独立保存、恢复和导出。
 
 **必须补测的边界**
 

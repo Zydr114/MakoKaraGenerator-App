@@ -65,7 +65,7 @@
 | --- | --- | --- |
 | **[官方文档与使用指南 (`mako.talium.site`)](https://mako.talium.site/)** | [10 分钟快速上手](https://mako.talium.site/getting-started/overview/) · [下载安装](https://mako.talium.site/getting-started/installation/) · [打轴与 TTML 互通](https://mako.talium.site/lyrics/workspace-and-modes/) · [多槽位画面编排](https://mako.talium.site/orchestration/concepts/) · [五层样式继承](https://mako.talium.site/styling/inheritance/) · [`.mkfx` 特效开发教程](https://mako.talium.site/authoring/mkfx-overview/) · [快捷键与 FAQ](https://mako.talium.site/reference/shortcuts/) | 所有新老用户、MV 创作者与字幕组 |
 | **[官方 MKFX 在线效果市场 (`mkfx.talium.site`)](https://mkfx.talium.site/)**（[源码仓库](https://github.com/Zydr114/MakoKaraGenerator-OfficialMkfxSamples)） | 聚合通过官方工坊普通/透明双通道验收的核心 `.mkfx` 效果包，提供深色舞台与透明通道双视频预览、完整参数表、`.mkfx` 下载与 **`makokara://` 浏览器一键唤起安装**，同时已直接接入本软件顶栏独立「效果市场」页面 | 想直接浏览预览并一键套用高品质特效的创作者 |
-| **[本机 Agent 连接与工程共编](docs/makokara-mcp.md)** | 在「设置 → Agent 连接」开启本机 MCP，复制 Pi 连接提示词。支持免令牌重连、效果包与模板制作、分轮恢复点和成片批注 | 已完成打轴、希望与 Agent 一起调整画面和样式的用户 |
+| **[本机 Agent 连接与工程共编](docs/makokara-mcp.md)** | 在「设置 → Agent 连接」开启本机 MCP，复制通用连接提示词。支持免令牌重连、效果包与模板制作、分轮恢复点和画面批注 | 已完成打轴、希望与 Agent 一起调整画面和样式的用户 |
 | **[MKFX 开发者工具链与 AI Skills](devkit/README.md)** | 跨平台自包含单文件无头 CLI **`mkfx`**（免装 .NET SDK，内置字库与 .NET 10 脚本参考集，支持 `doctor` / `init` / `check` / `verify --workshop` / `preview` / `pack` / `inspect`）以及面向 AI 编程 Agent 的 **`mkfx-v2-authoring` Skill** | 编写自定义 `.mkfx` 效果包的开发者与 AI 辅助创作者 |
 | **[GitHub Releases](https://github.com/Zydr114/MakoKaraGenerator-App/releases)** | 开箱即用的 Windows x64 自包含便携包、Linux x64 AppImage 与每日 `main` 滚动 Nightly 预发布版（亦支持按下方说明从源码构建桌面端 / 浏览器端） | 桌面端用户与开发者 |
 

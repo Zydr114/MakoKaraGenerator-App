@@ -6,7 +6,8 @@ using MakoKaraGenerator.Backend.Hosting;
 namespace MakoKaraGenerator.Backend.Server;
 
 /// <summary>Per-process delegation. A grant never selects a different owner or project after issuance.</summary>
-internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto grant, DelegatedSaveTarget? saveTarget = null)
+internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto grant, DelegatedSaveTarget? saveTarget = null,
+    McpImportDirectory? workspaceDirectory = null)
 {
     public string Owner => owner;
     public long Epoch => epoch;
@@ -15,6 +16,7 @@ internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto gra
     public bool AllowEdit => grant.AllowEdit;
     public DelegatedSaveTarget? SaveTarget => saveTarget;
     public bool AllowSave => grant.AllowSave && SaveTarget is not null;
+    internal McpImportDirectory? WorkspaceDirectory => workspaceDirectory;
     public bool Local => grant.Local;
     public bool AllowNetwork => grant.AllowNetwork;
     public bool AllowLibrary => grant.AllowLibrary;
@@ -34,6 +36,7 @@ internal sealed partial class McpGrant(string owner, long epoch, McpGrantDto gra
 internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientRegistry clients, TimeProvider clock,
     McpListener listener) : BackgroundService
 {
+    private static readonly System.Buffers.SearchValues<char> HandleDigits = System.Buffers.SearchValues.Create("0123456789abcdef");
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private sealed record Issued(McpGrantDto Grant, string Endpoint);
@@ -46,7 +49,7 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
     public async Task<BackendOperationResult<McpCreateGrantResponse>> CreateAsync(string owner, McpCreateGrantRequest input)
     {
         var receipt = await projects.Receipts.ExecuteAsync(owner, input.Metadata, "POST /api/v1/mcp/grants",
-            new { input.ProjectSessionId, input.AllowEdit, input.AllowLibrary, input.Local, input.Port, input.AllowSave, input.SaveTargetHandleId, input.AllowNetwork },
+            new { input.ProjectSessionId, input.AllowEdit, input.AllowLibrary, input.Local, input.Port, input.AllowSave, input.SaveTargetHandleId, input.AllowNetwork, input.ImportDirectoryHandleId },
             () => IssueAsync(owner, input)).ConfigureAwait(false);
         if (receipt.Error is { } error) return BackendOperationResult<McpCreateGrantResponse>.Rejected(error);
         var (descriptor, endpoint) = receipt.Response!;
@@ -58,6 +61,11 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
         string id = input.ProjectSessionId;
         if (input.Port is < 1024 or > 65535)
             return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "MCP 端口范围为 1024 至 65535。", "port"));
+        if (input.ImportDirectoryHandleId is { } selected &&
+            (!input.AllowEdit || selected.Length != 40 || !selected.StartsWith("mcp-dir-", StringComparison.Ordinal)
+            || selected.AsSpan(8).ContainsAnyExcept(HandleDigits)))
+            return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest,
+                "导入目录需要可编辑授权和专用目录句柄。", "importDirectoryHandleId"));
         if (input.AllowNetwork && !input.AllowLibrary)
             return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.InvalidRequest, "访问官方效果市场与内置模型源需要库权限。", "allowNetwork"));
         if (input.AllowLibrary && !input.AllowEdit)
@@ -86,12 +94,16 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
             int port = input.Port ?? listener.Port;
             long? epoch;
             bool idle;
+            Selection? selection = null;
             lock (_gate)
             {
                 Prune();
                 epoch = clients.ActiveDelegationEpoch(owner);
                 if (epoch is null || !projects.TryGet(owner, id, out _))
                     return BackendOperationResult<Issued>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
+                if (input.ImportDirectoryHandleId is { } handle &&
+                    (!_selections.TryGetValue(owner, out selection) || selection.Epoch != epoch || selection.Handle != handle))
+                    return InvalidSelection();
                 if (input.Local && _grants.Values.Any(g => g.Local))
                     return BackendOperationResult<Issued>.Rejected(new(BackendErrorCode.SessionConflict, "此实例已有本机 MCP 工程，请先断开原连接。"));
                 if (input.AllowEdit && _grants.Values.Any(g => g.Project == id && g.AllowEdit))
@@ -107,12 +119,17 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
             {
                 if (listener.Stopping || clients.ActiveDelegationEpoch(owner) != epoch || !projects.TryGet(owner, id, out _))
                     return BackendOperationResult<Issued>.Rejected(ProjectSessionRegistry.MissingSessionError(id));
+                if (selection is not null)
+                {
+                    if (_selections.GetValueOrDefault(owner) != selection) return InvalidSelection();
+                    _selections.Remove(owner);
+                }
                 string endpoint = FormattableString.Invariant($"http://127.0.0.1:{port}/mcp");
                 McpGrantDto descriptor = new(Guid.NewGuid().ToString("N"), id, input.AllowEdit, false,
                     input.Local ? DateTimeOffset.MaxValue : clock.GetUtcNow().AddHours(4), 0,
                     Local: input.Local, AllowLibrary: input.AllowLibrary, Endpoint: input.Local ? endpoint : null, AllowSave: input.AllowSave,
-                    AllowNetwork: input.AllowNetwork);
-                _grants.Add(descriptor.GrantId, new(owner, epoch.Value, descriptor, saveTarget));
+                    AllowNetwork: input.AllowNetwork, AllowImportDirectory: selection is not null);
+                _grants.Add(descriptor.GrantId, new(owner, epoch.Value, descriptor, saveTarget, selection?.Directory));
                 return BackendOperationResult<Issued>.Success(new(descriptor, endpoint));
             }
         }
@@ -134,7 +151,12 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
             await _lifecycle.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
-                lock (_gate) _grants.Clear();
+                lock (_gate)
+                {
+                    foreach (var grant in _grants.Values) grant.CloseInbox();
+                    _grants.Clear();
+                    _selections.Clear();
+                }
                 await listener.CloseAsync().ConfigureAwait(false);
             }
             finally { _lifecycle.Release(); }
@@ -168,7 +190,7 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
     public void Revoke(string owner, string id)
     {
         lock (_gate)
-            if (_grants.TryGetValue(id, out var grant) && grant.Owner == owner) _grants.Remove(id);
+            if (_grants.TryGetValue(id, out var grant) && grant.Owner == owner) Remove(grant);
     }
 
     public Task<BackendOperationResult<McpStatusResponse>> SetPausedAsync(string owner, string id, McpPauseRequest input) =>
@@ -240,6 +262,6 @@ internal sealed partial class McpGrants(ProjectSessionRegistry projects, ClientR
 
     private void Prune()
     {
-        foreach (var grant in _grants.Values.Where(g => !Live(g)).ToArray()) _grants.Remove(grant.Id);
+        foreach (var grant in _grants.Values.Where(g => !Live(g)).ToArray()) Remove(grant);
     }
 }

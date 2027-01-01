@@ -167,7 +167,7 @@ public abstract class PreviewTransportTestBase
             bool packageProfile = false, bool imageProfile = false,
             long? maxAssetBytes = null, long? maxAssetQuotaBytes = null, int maxAssets = 4096,
             BackendRenderBackendConfiguration? renderBackends = null, bool audioModels = false, HttpMessageHandler? marketHandler = null,
-            IBackendValidationExecutor? injectedValidationExecutor = null)
+            IBackendValidationExecutor? injectedValidationExecutor = null, DesktopConsumerIdentity? desktopIdentity = null)
         {
             Fixture fixture = new();
             BackendHostOptions options = new() { ResourceRoot = Path.Combine(fixture._directory.Path, "resources"), UnreferencedAssetLifetimeSeconds = 1,
@@ -231,6 +231,7 @@ public abstract class PreviewTransportTestBase
             builder.Services.AddSingleton(fixture.Service); builder.Services.AddSingleton(new AcceptedOperationTracker());
             builder.Services.AddSingleton(new UploadPreparationLimits()); builder.Services.AddSingleton(frames); builder.Services.AddSingleton(diagnostics);
             ServerEndpoints.AddMakoMcp(builder.Services, fixture.Clock);
+            if (desktopIdentity is not null) builder.Services.AddSingleton(desktopIdentity);
             if (marketHandler is not null) builder.Services.AddSingleton(_ => new McpMarket(marketHandler));
             fixture._app = builder.Build(); ServerEndpoints.Configure(fixture._app); await fixture._app.StartAsync();
             fixture._security.Started(fixture._app.Services, "host");

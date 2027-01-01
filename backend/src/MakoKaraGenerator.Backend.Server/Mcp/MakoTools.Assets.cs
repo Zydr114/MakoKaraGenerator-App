@@ -28,26 +28,44 @@ internal sealed partial class MakoTools
     private sealed record UploadReceipt(AssetResponse? Asset, string UploadId, int Offset);
 
     [McpServerTool(Name = "mako_asset_import", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("上传指定用途的素材，不接受路径。每块独立 base64 编码，解码后最多 384 KiB，总计 64 MiB（audioModel 为 128 MiB），受宿主配额限制。首块省略 uploadId，非末块 final=false；后续保持 kind 和文件名不变，传返回的 uploadId 和字节 offset。每块新 operationId，重试用原值。新上传替换未完成传输。末块返回 assetId、sha256。")]
+    [Description("本机文件优先用 relativePath，先把文件复制到 mako_attach 返回的 localFiles.inboxPath，或用 directory=workspace 从用户选定目录导入。可传 expectedSha256 校验。不要转录本地二进制。兼容上传用 fileName 和独立 base64 块，每块≤384 KiB。非末块 final=false，后续传 uploadId 和字节 offset，每块新 operationId。总计≤64 MiB（audioModel 128 MiB），最终返回 assetId 与 sha256。")]
     public Task<CallToolResult> AssetImport(string bindingId, string roundId, string expectedRevision, string operationId,
-        string fileName, string base64, CancellationToken cancellationToken, string? uploadId = null, int offset = 0, bool final = true,
+        CancellationToken cancellationToken,
+        [Description("相对文件路径，例如 dist/demo.mkfx。不能含链接、上级路径或绝对路径。与 fileName、base64 和分块参数互斥。")]
+        string? relativePath = null,
+        [Description("inbox（默认，临时投递目录）或 workspace（用户明确选中的素材目录）。")]
+        string? directory = null, string? expectedSha256 = null,
+        string? fileName = null, string? base64 = null, string? uploadId = null, int offset = 0, bool final = true,
         [Description("lyrics、audio、image、video；mkfx（默认）、templateArchive (.mktpl)、authorResource、audioModel (.onnx) 还需库权限。")]
         string kind = "mkfx")
     {
         bool library = kind is "mkfx" or "templateArchive" or "authorResource" or "audioModel";
         if (!library && kind is not ("lyrics" or "audio" or "image" or "video"))
             return Task.FromResult(Invalid("请核对上传用途 kind。"));
+        if (relativePath is not null)
+        {
+            if (relativePath.Length is 0 or > 4096 || fileName is not null || base64 is not null || uploadId is not null ||
+                offset != 0 || !final || directory is not (null or "inbox" or "workspace") ||
+                expectedSha256 is not null && (expectedSha256.Length != 64 || !expectedSha256.All(char.IsAsciiHexDigit)))
+                return Task.FromResult(Invalid("本地导入只需 relativePath、可选 directory 和 64 位 expectedSha256，不能混用上传参数。"));
+            fileName = relativePath[(relativePath.LastIndexOfAny(['/', '\\']) + 1)..];
+        }
+        else if (directory is not null || expectedSha256 is not null)
+            return Task.FromResult(Invalid("本地导入需要 relativePath。"));
         if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 255 || fileName is "." or ".."
             || kind == "mkfx" && !(fileName.Length > 5 && fileName.EndsWith(".mkfx", StringComparison.OrdinalIgnoreCase))
             || kind == "templateArchive" && !(fileName.Length > 6 && fileName.EndsWith(".mktpl", StringComparison.OrdinalIgnoreCase))
             || kind == "audioModel" && !(fileName.Length > 5 && fileName.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase))
             || fileName.IndexOfAny(['/', '\\', ':']) >= 0 || fileName.Any(char.IsControl))
             return Task.FromResult(Invalid("需要符合素材用途且不含路径的文件名。"));
+        if (relativePath is not null)
+            return ImportLocal(bindingId, roundId, expectedRevision, operationId, fileName, kind, relativePath,
+                directory ?? "inbox", expectedSha256, library, cancellationToken);
         if (string.IsNullOrWhiteSpace(base64) || base64.Length > MaxChunkBytes / 3 * 4)
             return Task.FromResult(Invalid("每块需要 1 至 384 KiB 的 base64 数据。"));
         byte[] chunk;
         try { chunk = Convert.FromBase64String(base64); }
-        catch (FormatException) { return Task.FromResult(Invalid("base64 无效。")); }
+        catch (FormatException) { return Task.FromResult(Invalid("base64 无效。本机文件请直接使用 relativePath，不要手动复制编码。")); }
 
         return RoundWrite<UploadReceipt>(bindingId, roundId, expectedRevision, operationId, "mako_asset_import",
             new { fileName, kind, uploadId, offset, final, hash = SHA256.HashData(chunk) }, async (grant, canWrite) =>
@@ -64,22 +82,62 @@ internal sealed partial class MakoTools
                 grant.PendingUpload = final ? null : transfer;
                 if (!final) return BackendOperationResult<UploadReceipt>.Success(new(null, transfer.Id, offset + chunk.Length));
                 using var data = transfer.Bytes;
+                return await FinishImportAsync(grant, expectedRevision, canWrite, kind, fileName, data, cancellationToken).ConfigureAwait(false);
+            }, cancellationToken, r => (object?)r.Asset ?? new { r.UploadId, r.Offset }, requireLibrary: library);
+    }
+
+    private Task<CallToolResult> ImportLocal(string bindingId, string roundId, string revision, string operationId,
+        string fileName, string kind, string relativePath, string directory, string? expectedSha256, bool library, CancellationToken token) =>
+        RoundWrite<UploadReceipt>(bindingId, roundId, revision, operationId, "mako_asset_import",
+            new { kind, relativePath, directory, expectedSha256 }, async (grant, canWrite) =>
+            {
+                // Open only after the round, grant and receipt checks. A replay must also work after
+                // the Agent has deleted its staging copy or rebuilt a package with the same name.
+                var root = directory == "workspace" ? grant.WorkspaceDirectory : grant.Inbox;
+                if (root is null) return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.ResourceUnauthorized,
+                    "导入目录未授权或不可用，请用 mako_status 查看 localFiles。", "directory"));
                 try
                 {
-                    if (kind == "mkfx")
-                    {
-                        data.Position = 0;
-                        using ZipArchive archive = new(data, ZipArchiveMode.Read, leaveOpen: true);
-                        if (archive.GetEntry("manifest.json") is null) throw new InvalidDataException();
-                    }
-                    data.Position = 0;
-                    var asset = await StoreAssetAsync(grant, expectedRevision, canWrite, kind, fileName, data).ConfigureAwait(false);
-                    if (asset.Error is { } failure) return BackendOperationResult<UploadReceipt>.Rejected(failure);
-                    return BackendOperationResult<UploadReceipt>.Success(new(asset.Response, transfer.Id, offset + chunk.Length));
+                    using var source = root.OpenRead(relativePath);
+                    long length = source.Length;
+                    if (length > UploadBudget(kind) || length > accessor.HttpContext!.RequestServices.GetRequiredService<ResourceStore>().MaxAssetBytes)
+                        return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.ResourceTooLarge, "超过该类素材的上传上限。"));
+                    if (length == 0) return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.InvalidRequest, "文件为空。"));
+                    // Take one bounded snapshot; never reopen the path between digest, ZIP and storage checks.
+                    byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
+                    await source.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+                    if (source.Length != length || expectedSha256 is not null &&
+                        !Convert.ToHexString(SHA256.HashData(bytes)).Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
+                        return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.InvalidRequest,
+                            "文件在读取期间变化或 SHA-256 不匹配，请重新核对文件。", "expectedSha256"));
+                    using var data = new MemoryStream(bytes, writable: false);
+                    return await FinishImportAsync(grant, revision, canWrite, kind, fileName, data, token).ConfigureAwait(false);
                 }
-                catch (InvalidDataException)
-                { return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.InvalidRequest, "需要含根 manifest.json 的 .mkfx 归档。")); }
-            }, cancellationToken, r => (object?)r.Asset ?? new { r.UploadId, r.Offset }, requireLibrary: library);
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.PathNotAllowed,
+                        "请核对目录、相对路径和文件权限。仅允许目录内的普通文件，不能使用链接。", "relativePath"));
+                }
+            }, token, r => r.Asset!, requireLibrary: library);
+
+    private async Task<BackendOperationResult<UploadReceipt>> FinishImportAsync(McpGrant grant, string revision,
+        Func<bool> canWrite, string kind, string name, Stream data, CancellationToken token)
+    {
+        try
+        {
+            if (kind == "mkfx")
+            {
+                data.Position = 0;
+                using ZipArchive archive = new(data, ZipArchiveMode.Read, leaveOpen: true);
+                if (archive.GetEntry("manifest.json") is null) throw new InvalidDataException();
+            }
+            data.Position = 0;
+            var asset = await StoreAssetAsync(grant, revision, canWrite, kind, name, data, token).ConfigureAwait(false);
+            if (asset.Error is { } failure) return BackendOperationResult<UploadReceipt>.Rejected(failure);
+            return BackendOperationResult<UploadReceipt>.Success(new(asset.Response, "", checked((int)data.Length)));
+        }
+        catch (InvalidDataException)
+        { return BackendOperationResult<UploadReceipt>.Rejected(new(BackendErrorCode.InvalidRequest, "需要含根 manifest.json 的 .mkfx 归档。")); }
     }
 
     private Task<BackendOperationResult<AssetResponse>> UploadPackageAsync(McpGrant grant, string expectedRevision,

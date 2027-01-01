@@ -53,6 +53,7 @@ internal sealed partial class MakoTools(IHttpContextAccessor accessor, McpGrants
         return Output(new
         {
             bindingId, grant.AllowEdit, grant.AllowLibrary, grant.AllowSave, grant.AllowNetwork, grant.Local, expiresAtUtc = grant.Expires, grant.CheckpointCount, grant.Round,
+            grant.AllowImportDirectory, localFiles = grant.LocalFiles(),
             grant.Paused, grant.LastEditRevision, grant.PendingRequest, grant.LastUserResponse,
             skill = introduce ? MakoMcpSkills.Introduction : null,
             review = review is null ? null : new

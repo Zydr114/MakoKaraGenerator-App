@@ -33,6 +33,7 @@ internal sealed partial class MakoTools
             protocolVersion = BackendProtocol.Version,
             productVersion = typeof(ServerEndpoints).Assembly.GetName().Version?.ToString(3),
             grant.AllowEdit, grant.AllowLibrary, grant.AllowNetwork, grant.AllowSave, grant.Paused,
+            grant.AllowImportDirectory, localFiles = grant.LocalFiles(),
             projects.MaxCommandRetryWindowSeconds, projects.Receipts.MaxReceiptsPerClient,
             upload = new
             {

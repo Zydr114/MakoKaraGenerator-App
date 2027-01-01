@@ -52,6 +52,14 @@ internal static partial class ServerEndpoints
         if (string.IsNullOrWhiteSpace(input.ClientId))
             return Error(new(BackendErrorCode.InvalidRequest, "请提供客户端标识。", "clientId"));
 
+        if (input.Access == "mcpImport")
+        {
+            var selected = request.HttpContext.RequestServices.GetRequiredService<McpGrants>()
+                .SelectImportDirectory(input.ClientId, input.Path);
+            return selected.Error is { } denied
+                ? Error(denied, denied.Code == BackendErrorCode.UnauthorizedClient ? 403 : 400)
+                : Result(selected, 201);
+        }
         BackendOperationResult<ProjectPathGrantResponse> result = await tracker.RunAsync(() =>
             Task.FromResult(registry.CreateDesktopProjectGrant(input.ClientId, input.Path, input.Access)));
         return result.Error is { } failure

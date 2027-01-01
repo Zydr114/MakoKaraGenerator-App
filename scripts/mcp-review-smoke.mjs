@@ -1,5 +1,6 @@
 // node scripts/mcp-review-smoke.mjs — 仅使用本次启动的独立 Electron、工程和后端。
-// 不接管已有实例，不读取系统剪贴板，不记录页面内容、启动配置、MCP 地址或令牌。
+// 不接管已有实例，不读取系统剪贴板，不在日志中输出页面内容、启动配置、MCP 地址或令牌。
+// 可选 MAKO_REVIEW_SCREENSHOT=1 仅将批注页保存至本次会话目录的 review.png。
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -54,49 +55,69 @@ function agent(endpoint) {
   };
 }
 
-async function enable(page, endpoint) {
-  const settings = { scope: '.app-settings', timeout: 10_000 };
+const settings = { scope: '.app-settings', timeout: 10_000 };
+const toggle = '.picture [data-testid="annotation-toggle"]';
+const overlay = '.picture .preview-frame .annotation-overlay[data-ready=true]';
+const waitForEditing = page => page.waitFor(`document.querySelector('${toggle}')?.matches(':disabled,[data-disabled]') &&
+  document.querySelector('.annotation-bar')?.textContent.includes('Agent 制作中')`, step, 15_000);
+
+async function openSettings(page) {
   await ui.click(page, 'button', '应用设置', { scope: '.app-bar' });
   await ui.click(page, 'tab', 'Agent 连接', settings);
-  await ui.setChecked(page, 'switch', '允许编辑当前工程', true, settings);
+}
+
+async function closeSettings(page) {
+  // 撤销后原授权按钮会卸载，焦点可能离开对话框。点可见的关闭按钮。
+  await ui.click(page, 'button', '关闭', settings);
+  await page.waitFor("!document.querySelector('.app-settings')", '关闭设置', 10_000);
+}
+
+async function enable(page, endpoint) {
+  await openSettings(page);
+  await ui.wait(page, 'textbox', '监听端口', settings);
+  assert.equal(await ui.value(page, '监听端口', settings), '27643');
+  await ui.fill(page, '监听端口', new URL(endpoint).port, settings);
+  assert(await ui.isSelected(page, 'switch', '允许编辑当前工程', settings));
+  assert(!await ui.isSelected(page, 'switch', '允许效果包与模板库', settings));
   await ui.setChecked(page, 'switch', '允许效果包与模板库', true, settings);
   await ui.click(page, 'button', '开启本机 MCP', settings);
-  step = '校验 Pi 提示词';
+  step = '校验通用连接提示词和配置';
   // 先在测试页屏蔽真实剪贴板。只把校验结果传出页面。
   assert(await page.eval(`(() => {
+    const url = ${JSON.stringify(endpoint)};
     const stub = { writeText: async text => {
-      window.validPrompt = text.includes(${JSON.stringify(endpoint)}) && text.includes('mako_attach')
-        && text.includes('无需令牌') && !text.includes('Bearer ') && !text.includes(${JSON.stringify(project)});
+      if (text.startsWith('{')) {
+        window.validConfig = JSON.stringify(JSON.parse(text)) === JSON.stringify({ mcpServers: { mako: { url } } });
+      } else {
+        window.validPrompt = [url, 'mako_attach', 'mako_help', 'CodeMode', '无需令牌'].every(word => text.includes(word))
+          && !text.includes('Bearer ') && !text.includes(${JSON.stringify(project)});
+      }
     } };
     Object.defineProperty(navigator, 'clipboard', { value: stub });
     return navigator.clipboard === stub;
   })()`));
-  await ui.click(page, 'button', '复制 Pi 连接提示词', settings);
+  await ui.click(page, 'button', '复制连接提示词', settings);
   await page.waitFor('window.validPrompt === true', step, 5_000);
-  for (const type of ['keyDown', 'keyUp'])
-    await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await page.waitFor("!document.querySelector('.app-settings')", '关闭设置');
-  assert(!await ui.exists(page, 'button', '协作', { scope: '.app-bar' }));
+  await ui.click(page, 'button', '复制配置', settings);
+  await page.waitFor('window.validConfig === true', step, 5_000);
+  await closeSettings(page);
 }
 
-async function review(page, remote, bindingId, roundId) {
+async function review(page, remote, bindingId, published) {
+  const { roundId, preview } = published;
+  assert(published.state === 'pending' && !published.film && preview?.artifactId);
+  assert(preview.frameCount === 30 && preview.hasAudio && preview.width === 320 && preview.height === 180);
   const read = () => remote.call('mako_review_read', { bindingId, roundId });
-  const deadline = Date.now() + 150_000;
-  let round = await read();
-  while (round.state === 'rendering' && Date.now() < deadline) {
-    await sleep(500);
-    round = await read();
-  }
-  assert.equal(round.state, 'pending');
-  const { film } = round;
-  assert(film.frameCount === 30 && film.hasAudio && film.width === 320 && film.height === 180);
-  step = '载入固定成片并定位第二帧';
-  await page.waitFor("document.querySelector('.review-stage video')?.readyState >= 2", step, 30_000);
-  await ui.click(page, 'button', '下一帧', { scope: '.review-player' });
-  await page.waitFor(`document.querySelector('.review-stage[data-mark]') &&
-    document.querySelector('[aria-label="定位成片帧"]')?.value === '1'`, step, 15_000);
-  step = '在成片上框选并保存批注';
-  const box = await page.eval("document.querySelector('.review-marks').getBoundingClientRect().toJSON()");
+  step = '在画面工作区定位送审快照第二帧';
+  await page.waitFor("document.querySelector('.annotation-bar')?.textContent.includes('待反馈')", step, 15_000);
+  await ui.click(page, toggle, '批注');
+  const frameReady = n => page.waitFor(`!!document.querySelector('${overlay}') &&
+    document.querySelector('.annotation-frame-tools')?.textContent.includes('帧 ${n}')`, step, 30_000);
+  await frameReady(0);
+  await ui.click(page, 'button', '下一帧', { scope: '.annotation-frame-tools' });
+  await frameReady(1);
+  step = '在预览上框选并保存批注';
+  const box = await page.eval(`document.querySelector('${overlay}').getBoundingClientRect().toJSON()`);
   const pointer = (type, x, y) => page.send('Input.dispatchMouseEvent', {
     type, x: box.left + box.width * x, y: box.top + box.height * y,
     button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
@@ -106,40 +127,74 @@ async function review(page, remote, bindingId, roundId) {
   await pointer('mouseReleased', 0.7, 0.65);
   const text = '这一处请向上移动';
   await ui.fill(page, '批注内容', text, { scope: '.review-note', timeout: 10_000 });
-  await ui.wait(page, 'button', '提交修改意见', { timeout: 15_000 });
+  await ui.wait(page, 'button', '提交意见', { scope: '.review-feedback', timeout: 15_000 });
   assert.equal((await read()).notes.length, 0);
+  step = '从时间轴标记回到批注帧';
+  await ui.click(page, 'button', '上一帧', { scope: '.annotation-frame-tools' });
+  await frameReady(0);
+  await ui.click(page, '.timeline-minimap .annotation-marker', '定位批注 1', { timeout: 10_000 });
+  await frameReady(1);
+  if (process.env.MAKO_REVIEW_SCREENSHOT === '1') {
+    step = '截取隔离工程的批注页';
+    assert(await page.eval(`!!document.querySelector('${overlay} .review-box') &&
+      !document.querySelector('.app-settings, .mcp-prompt, [role=dialog]')`));
+    await writeFile(join(out, 'review.png'), await page.screenshot(), { flag: 'wx', mode: 0o600 });
+  }
   step = '提交并核对 Agent 读取的批注';
-  await ui.click(page, 'button', '提交修改意见');
-  await ui.clickInDialog(page, '提交修改意见');
-  await page.waitFor("document.querySelector('.review-page')?.textContent.includes('意见已提交')", step, 15_000);
+  await ui.click(page, 'button', '提交意见', { scope: '.review-feedback' });
+  await ui.clickInDialog(page, '提交意见');
+  await page.waitFor("document.querySelector('.review-feedback')?.textContent.includes('意见已提交')", step, 15_000);
   const result = await read();
   const [note] = result.notes;
   assert(result.state === 'submitted' && result.submittedReviewRevision && result.notes.length === 1);
-  assert.equal(result.film.artifactId, film.artifactId);
+  assert.equal(result.preview.artifactId, preview.artifactId);
   assert(note.frameIndex === 1 && note.timeUs === '33333' && note.scope === 'region' && note.text === text);
   for (const [key, expected] of Object.entries({ x: 0.2, y: 0.4, width: 0.5, height: 0.25 }))
     assert(Math.abs(note.region[key] - expected) < 0.01);
+  const frame = await remote.call('mako_review_frame', { bindingId, roundId, artifactId: preview.artifactId, frameIndex: 1 });
+  assert(frame.sourceSha256 === preview.sourceSha256 && frame.timeUs === note.timeUs);
+  return result;
+}
+
+async function takeOver(page, remote, bindingId, feedback) {
+  step = '第二轮制作时暂停接管并主动批注';
+  await remote.call('mako_round_begin', { bindingId, operationId: 'second', expectedRevision: feedback.projectRevision,
+    parentRoundId: feedback.roundId, submittedReviewRevision: feedback.submittedReviewRevision });
+  await waitForEditing(page);
+  await ui.click(page, 'button', '暂停接管', { scope: '.annotation-bar' });
+  await ui.click(page, toggle, '批注', { timeout: 15_000 });
+  await ui.wait(page, 'button', '完成协作', { scope: '.review-feedback', timeout: 15_000 });
+  const status = await remote.call('mako_status', { bindingId });
+  assert(status.paused && !status.round && status.review.state === 'pending' && status.review.preview?.artifactId);
+  step = '用户确认完成协作';
+  await ui.click(page, 'button', '完成协作', { scope: '.review-feedback' });
+  await ui.clickInDialog(page, '完成协作');
+  await ui.wait(page, 'button', '重新打开', { scope: '.review-feedback', timeout: 15_000 });
+  const done = await remote.call('mako_review_read', { bindingId, roundId: status.review.roundId });
+  assert(done.state === 'approved' && done.parentRoundId === feedback.roundId);
 }
 
 async function smoke() {
   const build = await desktopBuildState(root);
-  assert(!build.deployment && !build.web);
+  assert(!build.deployment);
   step = '分配隔离端口';
-  const [web, debug] = await Promise.all([port(), port()]);
-  assert(web !== debug);
+  const [web, debug, mcp] = await Promise.all([port(), port(), port()]);
+  assert.equal(new Set([web, debug, mcp, '27643']).size, 4);
   step = '启动隔离桌面实例';
   launcher = spawn(process.execPath, [join(root, 'scripts/app.mjs'), 'desktop', '--session-name', session,
     '--port', web, '--cdp-port', debug], { cwd: root, env: { ...process.env, MAKO_APP_SHUTDOWN_STDIN: '1' } });
   let tail = '', ready = false, rebuilding = false;
   launcher.stdout.setEncoding('utf8').on('data', chunk => {
     tail += chunk;
-    rebuilding ||= tail.includes('先构建桌面版') || tail.includes('先重新构建 Web');
+    rebuilding ||= tail.includes('先构建桌面版');
     ready ||= tail.includes('[app] 桌面页面');
     tail = tail.slice(-512);
   });
   launcher.stderr.resume();
-  const deadline = Date.now() + 90_000;
+  const deadline = Date.now() + (build.web ? 180_000 : 90_000);
   while (!ready) {
+    if (rebuilding) step = '后端源码刚刚变动，请先构建桌面版';
+    else if (build.web) step = '刷新过期的 Web 产物并启动桌面实例';
     assert(!rebuilding && launcher.exitCode == null && launcher.signalCode == null && Date.now() < deadline);
     await sleep(150);
   }
@@ -147,8 +202,7 @@ async function smoke() {
   const config = JSON.parse(await readFile(join(run, `desktop-${launcher.pid}.json`), 'utf8'));
   assert(config.sessionName === session && config.launcherPid === launcher.pid && config.pageUrl === 'http://127.0.0.1:' + web);
   assert.equal((await getProcessIdentity(config.mainPid)).parentPid, launcher.pid);
-  const endpoint = new URL('/mcp', config.baseUrl).href;
-  assert(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(endpoint));
+  const endpoint = `http://127.0.0.1:${mcp}/mcp`;
   const connection = await connectPage(Number(debug));
   cdp = connection.cdp;
   const { page } = connection;
@@ -165,33 +219,40 @@ async function smoke() {
   await shell.newProject(page, { name: project, audio, lyrics });
   step = '设置本机 MCP';
   await enable(page, endpoint);
-  step = '免令牌附着并打开协作工作区';
+  await shell.goto(page, 'picture');
+  await page.waitFor("!!document.querySelector('.picture')", '打开画面页');
+  assert(!await ui.exists(page, toggle, '批注'));
+  step = '免令牌附着并显示画面页批注工具';
   const remote = agent(endpoint);
   await remote.initialize();
   const bound = await remote.call('mako_attach');
   assert(bound.local && bound.allowEdit && bound.allowLibrary && bound.project.name === project);
   const { bindingId } = bound;
-  await ui.click(page, 'button', '协作', { scope: '.app-bar', timeout: 15_000 });
-  await page.waitFor("!!document.querySelector('.review-page')", step);
-  step = '保存恢复点并送审';
+  await ui.wait(page, toggle, '批注', { timeout: 15_000 });
+  assert(!await ui.exists(page, 'button', '协作', { scope: '.app-bar' }));
+  step = '保存恢复点并确认制作中禁用批注';
   const start = { bindingId, expectedRevision: bound.project.projectRevision };
   const { roundId, checkpointId } = await remote.call('mako_round_begin', { ...start, operationId: 'begin' });
   assert(roundId && checkpointId);
+  await waitForEditing(page);
+  await ui.wait(page, 'button', '暂停接管', { scope: '.annotation-bar' });
   const changed = await remote.call('mako_edit', { ...start, roundId, operationId: 'edit', edits: [
     { type: 'composition.setCanvasSize', width: 320, height: 180 },
     { type: 'composition.setFrameRate', numerator: 30, denominator: 1 },
     { type: 'composition.setOutputDuration', durationUs: '1000000' },
   ] });
   assert.notEqual(changed.projectRevision, start.expectedRevision);
-  await page.waitFor(`document.querySelector('.review-history')?.textContent.includes(${JSON.stringify('工程修订 ' + changed.projectRevision)})`,
-    '同步工程修订', 15_000);
-  step = '生成固定成片';
-  await remote.call('mako_round_publish', { bindingId, roundId, expectedRevision: changed.projectRevision,
-    operationId: 'publish', summary: '验收初稿', renderBackend: 'cpu' });
-  await review(page, remote, bindingId, roundId);
+  step = '无需视频或说明直接送审';
+  const published = await remote.call('mako_round_publish', { bindingId, roundId, expectedRevision: changed.projectRevision,
+    operationId: 'publish', renderBackend: 'cpu' });
+  const feedback = await review(page, remote, bindingId, published);
+  await takeOver(page, remote, bindingId, feedback);
   step = '关闭授权和测试工程';
-  await ui.click(page, 'button', '关闭本机 MCP', { scope: '.review-page' });
-  await page.waitFor("!document.querySelector('[data-page=collaboration]')", step, 15_000);
+  await openSettings(page);
+  await ui.click(page, 'button', '关闭本机 MCP', settings);
+  await ui.wait(page, 'button', '开启本机 MCP', settings);
+  await closeSettings(page);
+  await page.waitFor(`!document.querySelector('${toggle}, .review-feedback')`, step, 15_000);
   await shell.closeProject(page);
 }
 
@@ -208,8 +269,9 @@ try {
     stopLauncherGracefully(launcher);
     if (launcher.exitCode == null && launcher.signalCode == null)
       await once(launcher, 'exit', { signal: AbortSignal.timeout(60_000) });
-    assert(launcher.exitCode === 0 && !existsSync(join(run, `desktop-${launcher.pid}.json`))
+    assert(!existsSync(join(run, `desktop-${launcher.pid}.json`))
       && !existsSync(join(run, `desktop-backend-${launcher.pid}.json`)), '本次启动器未完成隔离实例清理');
+    if (!process.exitCode) assert.equal(launcher.exitCode, 0, '启动器未正常退出');
   }
 }
-if (!process.exitCode) console.log('桌面协作通过，覆盖免令牌连接、送审、视频解码、区域批注与提交回读。');
+if (!process.exitCode) console.log('桌面协作通过，覆盖独立端口、免令牌连接、快照送审、区域批注、时间轴定位、提交回读和暂停接管。');

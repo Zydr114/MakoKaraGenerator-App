@@ -32,7 +32,7 @@ internal sealed partial class ReviewJournal
             if (last.RoundId != parent || last.ReviewRevision != submittedRevision)
                 return new(BackendErrorCode.RevisionConflict, "请重读已提交的意见并携带父轮次和正确的意见版本。");
             if (NeedsReconcile(last, revision))
-                return new(BackendErrorCode.RevisionConflict, "工程与送审版不同，需用户先在协作页确认当前修订。");
+                return new(BackendErrorCode.RevisionConflict, "工程与送审版不同，请用户在「画面 → 批注」中核对差异并选择「确认版本对齐」。");
             return null;
         }
     }

@@ -17,6 +17,7 @@ public sealed partial class McpTransportTests
         await using var f = await Fixture.Create();
         await using var agent = await Connect(await Issue(f, local: true));
         Assert.Contains("mako_help", agent.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("topic=connect", agent.ServerInstructions, StringComparison.Ordinal);
         var resources = (await agent.ListResourcesAsync()).Select(r => r.Uri).ToHashSet(StringComparer.Ordinal);
         var index = Data(await agent.CallToolAsync("mako_help"));
         var topics = index.GetProperty("topics").EnumerateArray()
@@ -56,6 +57,7 @@ public sealed partial class McpTransportTests
         Assert.Equal(SkillHash(summary.ToString()), manifest.GetProperty("sha256").GetString());
         Assert.False(Assert.Single((await f.Http.GetFromJsonAsync<McpStatusResponse>(StatusPath))!.Grants).Attached);
         var intro = Data(await agent.CallToolAsync("mako_attach")).GetProperty("skill");
+        Assert.Contains("topic=manifest", intro.GetProperty("guide").GetString(), StringComparison.Ordinal);
         Assert.Equal(root + "SKILL.md", intro.GetProperty("uri").GetString());
         Assert.Equal(manifest.GetProperty("version").GetString(), intro.GetProperty("version").GetString());
         Assert.Equal(manifest.GetProperty("version").GetString(), index.GetProperty("version").GetString());

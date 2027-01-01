@@ -11,14 +11,16 @@ namespace MakoKaraGenerator.Backend.Server;
 internal sealed partial class MakoTools
 {
     [McpServerTool(Name = "mako_template_read", ReadOnly = true, OpenWorld = false)]
-    [Description("读取 builtin 或 personal 模板库。view=libraries 枚举库，list 返回分页摘要和库 revision，detail 按该 libraryRevision 和 templateId 取 full 定义、包闭包与单模板 summary.templateRevision。")]
+    [Description("读取 builtin 或 personal 模板库。view=libraries 枚举库，list 返回摘要和库 revision，detail 用 libraryRevision、templateId 取完整定义与 summary.templateRevision。archive 按 exportId、字节 offset 下载本授权导出的 .mktpl。")]
     public Task<CallToolResult> TemplateRead(string bindingId, string view, CancellationToken cancellationToken,
-        string? libraryId = null, string? libraryRevision = null, string? templateId = null, int offset = 0, int limit = 30)
+        string? libraryId = null, string? libraryRevision = null, string? templateId = null, int offset = 0, int limit = 30,
+        string? exportId = null)
     {
         var grant = Grant;
         if (!grants.Bound(grant, bindingId)) return Task.FromResult(Unbound());
         if (!grant.AllowLibrary) return Task.FromResult(Failure(NoLibrary()));
         if (view == "libraries") return Task.FromResult(Output(projects.ReadTemplateLibraries()));
+        if (view == "archive") return ReadTemplateArchiveAsync(grant, exportId, offset, cancellationToken);
         if (libraryId is not ("builtin" or "personal")) return Task.FromResult(Invalid("libraryId 必须是 builtin 或 personal。"));
         return view switch
         {

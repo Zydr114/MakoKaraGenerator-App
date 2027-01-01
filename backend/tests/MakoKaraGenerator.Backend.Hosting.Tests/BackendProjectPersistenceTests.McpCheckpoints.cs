@@ -1,4 +1,6 @@
+using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
+using MakoKaraGenerator.Core.Persistence;
 
 namespace MakoKaraGenerator.Backend.Hosting.Tests;
 
@@ -134,6 +136,28 @@ public sealed partial class BackendProjectPersistenceTests
         Assert.Equal(BackendErrorCode.ResourceQuotaExceeded, result.Error!.Code);
         Assert.Single(Directory.GetDirectories(root));
         Assert.Equal(existing, Assert.Single(f.Registry.ReadRecoveryCandidates("client")));
+    }
+
+    [Fact]
+    public async Task 恢复点保留保存基线且工程入口被替换时拒绝打开()
+    {
+        using Fixture f = await Fixture.CreateAsync();
+        string handle = await f.HandleAsync("saved.mkgproj");
+        await f.WaitAsync((await f.Registry.StartSaveAsync("client", f.SessionId, new("0", handle, f.Meta()))).Response!);
+        Assert.True((await f.EditAsync("0", "100000", "900000")).Accepted);
+        Assert.Null((await f.Registry.CreateMcpCheckpointAsync("client", f.SessionId, "1")).Error);
+        var candidate = Assert.Single(f.Registry.ReadRecoveryCandidates("client"));
+        string path = Assert.Single(Directory.GetDirectories(Path.Combine(f.State, "collaboration", "checkpoints")));
+        using JsonDocument info = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(path, "checkpoint.json")));
+        Assert.Equal(1, info.RootElement.GetProperty("Revision").GetInt64());
+        Assert.Equal(0, info.RootElement.GetProperty("SavedRevision").GetInt64());
+        Assert.True(info.RootElement.GetProperty("IsDirty").GetBoolean());
+        // 保持 JSON 合法，确保拒绝源于入口摘要不符。
+        await File.AppendAllTextAsync(Path.Combine(path, ProjectJson.ProjectFileName), " ");
+        JobResponse recovered = await f.WaitAsync((await f.Registry.StartRecoverAsync("client",
+            new(candidate.RecoveryId, f.Meta()))).Response!);
+        Assert.Equal(BackendErrorCode.ProjectLoadFailed, recovered.Error!.Code);
+        Assert.Equal(candidate, Assert.Single(f.Registry.ReadRecoveryCandidates("client")));
     }
 
     [Fact]

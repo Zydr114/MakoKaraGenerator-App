@@ -109,9 +109,14 @@ public sealed partial class ProjectSessionRegistry
             ProjectLoadResult loaded;
             try
             {
-                loaded = await Task.Run(() => recovery is not null || readOnly
-                    ? ProjectStore.LoadContainer(path, unpackDirectory)
-                    : workspace.Open(path, unpackDirectory), job.Cancellation).ConfigureAwait(false);
+                loaded = await Task.Run(() =>
+                {
+                    if (recovery?.ProjectFileSha256 is { } expected && ProjectFileHash(path) != expected)
+                        throw new ResourceStoreException(BackendErrorCode.ProjectLoadFailed, "恢复点的工程入口与创建时的摘要不符。");
+                    return recovery is not null || readOnly
+                        ? ProjectStore.LoadContainer(path, unpackDirectory)
+                        : workspace.Open(path, unpackDirectory);
+                }, job.Cancellation).ConfigureAwait(false);
                 if (loaded.Project is { } project)
                 {
                     if (recovery is not null)
@@ -559,7 +564,7 @@ public sealed partial class ProjectSessionRegistry
         _profileLease?.Dispose(); _profileLease = null;
     }
 
-    private sealed record RecoveryEntry(string Id, string? StateRoot, AutoSaveSession Session);
+    private sealed record RecoveryEntry(string Id, string? StateRoot, AutoSaveSession Session, string? ProjectFileSha256 = null);
     private IEnumerable<RecoveryEntry> RecoveryEntries()
     {
         if (_persistence is null) yield break;

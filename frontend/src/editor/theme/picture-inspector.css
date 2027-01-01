@@ -1,22 +1,14 @@
-/* 对象和页签留在顶部，只有当前页签的参数区滚动。 */
+/* 名称和作用范围留在顶部，下方所有编辑器共用一个滚动区域。 */
+.picture-properties,
 .picture-inspector {
   flex: 1 1 auto;
-  min-height: 0;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  container: picture-inspector / size;
+  min-height: 0;
 }
-.picture-tabs { height: 100%; }
-.picture-tabs > .tab-list.line {
-  padding: 0 6px;
-  gap: 0;
-}
-.picture-tabs > .tab-list.line .tab {
-  flex: 1 1 0;
-  justify-content: center;
-  padding-inline: 6px;
-  height: 36px;
-}
-.picture-tabs > .tab-panel {
+.picture-inspector { container: picture-inspector / size; }
+.picture-scroll {
   overflow-anchor: none;
   flex: 1 1 0;
   container: orch-inspector / size;
@@ -28,18 +20,6 @@
   scrollbar-width: thin;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-}
-.picture-tabs .lead-in-inspector .ihead {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--panel);
-}
-.picture-parameters > .grp,
-.picture-parameters > div > .grp { padding: 0; gap: 0; }
-.picture-parameters .grp > h4 {
-  padding: 6px 12px;
-  background: var(--surface-low);
 }
 .picture-parameters .appearance-pane-note { padding: 10px 12px; }
 .picture-heading .ihead {
@@ -63,43 +43,58 @@
   font-size: var(--fs-sm);
   line-height: 1.35;
 }
-.picture-template-summary {
-  border: 0;
-  border-block: 1px solid var(--line);
-  width: 100%;
+.picture-section > :is(summary, .picture-section-toggle) {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 3px 12px 3px 8px;
+  min-height: 36px;
+  width: 100%;
+  padding: 5px 12px 5px 10px;
+  border: none;
+  border-bottom: 1px solid var(--line);
   text-align: left;
   background: var(--surface-low);
+  color: var(--on-surface);
+  font: inherit;
+  font-weight: var(--fw-semibold);
   cursor: pointer;
-  font-size: var(--fs-sm);
-  color: var(--on-surface-variant);
 }
-.picture-template-summary:hover { background: var(--surface-high); }
-.picture-template-summary:focus-visible { box-shadow: var(--focus-ring-inset); }
-.picture-template-summary[aria-expanded=true] .chev { transform: rotate(90deg); }
-.picture-template-summary strong {
+.picture-section > summary::-webkit-details-marker { display: none; }
+.picture-section > summary::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline: 5px;
+  color: var(--on-surface-variant);
+  border-top: 1.5px solid;
+  border-right: 1.5px solid;
+  transform: rotate(45deg);
+}
+.picture-section[open] > summary::before { transform: rotate(135deg); color: var(--accent); }
+.picture-section-toggle > .ic { width: 18px; height: 18px; color: var(--on-surface-variant); }
+.picture-section-toggle[aria-expanded=true] > .ic { transform: rotate(90deg); color: var(--accent); }
+.picture-section > :is(summary, .picture-section-toggle):hover { background-color: var(--surface-high); }
+.picture-section > :is(summary, .picture-section-toggle):focus-visible { box-shadow: var(--focus-ring-inset); }
+.picture-section > :is(summary, .picture-section-toggle) > span:not(.ic) {
   flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+  text-align: right;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--on-surface);
-  font-weight: var(--fw-medium);
+  color: var(--on-surface-variant);
 }
-.picture-template-summary span:last-child { color: var(--accent); }
-.picture-inspector .template-grp,
-.picture-inspector .template-grp.assigned {
-  padding: 8px 12px;
-  margin: 0;
-  border-bottom: 1px solid var(--line);
+.picture-style-notice {
+  padding: 5px 10px;
+  font-size: var(--fs-sm);
+  border-inline-start: 2px solid var(--accent);
+  background-color: var(--surface-low);
+  color: var(--on-surface-variant);
 }
-.picture-inspector .template-grp .grp,
-.picture-inspector .appearance-foot { padding: 0; }
-.picture-inspector .template-grp .grp > h4 { flex-wrap: wrap; }
-.picture-inspector .applied-banner { margin: 4px 12px; }
 .picture-inspector .basic-toolbar { flex-wrap: wrap; }
 .picture-common > .basic-fields {
   padding: 8px 12px 4px;
@@ -136,4 +131,27 @@
   .picture-heading .ihead { padding-block: 4px; gap: 2px; }
   .picture-layout > .grp { padding-block: 3px; }
   .picture-layout > .grp .g2 { gap: 3px; }
+}
+
+.picture-batch, .picture-clip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.picture-batch { align-items: flex-start; }
+.picture-clip-layout {
+  display: grid;
+  align-items: center;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.picture-clip .row-actions { gap: 4px; flex-wrap: wrap; }
+.picture-clip .row-actions .btn:last-child { margin-inline-start: auto; }
+.picture-clip > .picture-section { margin: 0 -10px -8px; }
+.picture-clip .info-list { padding: 6px 10px; }
+.picture-layout > .insp > .grp { padding: 6px 10px; gap: 6px; }
+.picture-layout > .insp > .grp > h4 { flex-wrap: wrap; }
+@container picture-inspector (width < 348px) {
+  .picture-clip .btn { padding-inline: 6px; }
 }

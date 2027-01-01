@@ -200,13 +200,13 @@ export const ui = {
   },
 };
 
-const PAGE_LABEL = { home: '首页', lyrics: '歌词', picture: '画面（实验性）', orchestration: '编排', appearance: '外观', library: '样式库' };
+const PAGE_LABEL = { home: '首页', lyrics: '歌词', picture: '画面', orchestration: '编排', appearance: '外观', library: '样式库' };
 
 /** 外壳（界面改版 §2.5）：连接就绪的判断、顶栏切页面、工程菜单。 */
 export const shell = {
   /** 页面表达式：状态胶囊写着已连接。 */
   connected: `document.querySelector('.status-chip')?.dataset.connection === 'ready'`,
-  /** 页面表达式：有工程打开（顶栏有歌词、编排、外观页签）。 */
+  /** 页面表达式：有工程打开（顶栏有编辑页签）。 */
   projectOpen: `!!document.querySelector('.app-bar .pages')`,
 
   /** 冒烟脚本只从首页开始，避免操作已经打开的工程或接管已有弹窗。 */
@@ -229,6 +229,28 @@ export const shell = {
       }
       throw new Error('Web 已验证新建与打开本地工程不可用。工程冒烟需用 --desktop-port 指定独立桌面 CDP 端口。');
     }
+  },
+
+  /** 通过可见设置切换旧版页面，并返回操作前的值。 */
+  async setLegacyInterface(page, enabled) {
+    await ui.click(page, 'button', '应用设置', { scope: '.app-bar' });
+    const opts = { scope: '.app-settings' };
+    await ui.wait(page, 'switch', '启用旧版界面', opts);
+    const original = await ui.isSelected(page, 'switch', '启用旧版界面', opts);
+    await ui.setChecked(page, 'switch', '启用旧版界面', enabled, opts);
+    for (const type of ['keyDown', 'keyUp']) {
+      await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    }
+    await page.waitFor("!document.querySelector('.app-settings')", '关闭应用设置');
+    return original;
+  },
+
+  /** 明确依赖旧版页面的测试在独立实例首页调用，结束时恢复原偏好。 */
+  async useLegacyPages(page) {
+    const previous = await shell.setLegacyInterface(page, true);
+    return async () => {
+      if (!previous) await shell.setLegacyInterface(page, false);
+    };
   },
 
   /** 顶栏切页面：value 是 home、lyrics、picture、orchestration、appearance、library，或者按钮名。 */

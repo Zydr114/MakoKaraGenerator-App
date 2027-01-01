@@ -36,10 +36,10 @@ async function expectHeight(target) {
 async function key(key, windowsVirtualKeyCode) {
   for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode });
 }
-async function settings(skin, picture) {
+async function settings(skin, legacy) {
   await ui.click(page, 'button', '应用设置', { scope: '.app-bar' });
   if (skin) await ui.click(page, '.skin-choice:has(.skin-sample[data-preview="' + skin + '"])', null, { scope: '.app-settings' });
-  if (picture !== undefined) await ui.setChecked(page, 'switch', '启用实验性画面页面', picture, { scope: '.app-settings' });
+  if (legacy !== undefined) await ui.setChecked(page, 'switch', '启用旧版界面', legacy, { scope: '.app-settings' });
   await key('Escape', 27);
   await wait("!document.querySelector('.app-settings')", '关闭设置');
 }
@@ -89,7 +89,7 @@ try {
   await shell.newProject(page, { name: '时间轴验收 ' + Date.now(), audio, lyrics });
   await shell.enterTiming(page);
   await wait(title + " === '主歌词'", '初始主歌词');
-  const original = await page.eval("({skin:document.documentElement.dataset.skin, picture:!!document.querySelector('[data-page=picture]')})");
+  const original = await page.eval("({skin:document.documentElement.dataset.skin, legacy:!!document.querySelector('[data-page=appearance]')})");
   await settings('md3', true);
   await go('orchestration');
   for (const [i, name] of ['海岸电台','晚风现场','灯塔广播'].entries()) {
@@ -137,13 +137,19 @@ try {
     await size(1440, 900);
     if (skin !== 'md3') await settings(skin);
     await wait(`document.documentElement.dataset.skin === '${skin}'`, skin);
-    for (const [w,h,target] of [[1440,900,384],[1280,720,278],[1024,640,235]]) {
+    for (const [w,h,target] of [[1440,900,225],[1280,720,180],[1024,640,160]]) {
       await size(w,h);
       let baseline;
+      let lyricsWidth;
       for (const name of ['lyrics','picture','orchestration','appearance']) {
         await go(name);
         await expectHeight(target);
         await wait('(' + layout + ').aligned', name + ' 参考轨和波形共用坐标');
+        if (name === 'lyrics') lyricsWidth = await page.eval("document.querySelector('.timeline-canvas').clientWidth");
+        if (name === 'picture') {
+          const width = await page.eval("document.querySelector('.timeline-canvas').clientWidth");
+          assert.equal(width, lyricsWidth, skin + ' 画面与歌词页的波形都应横跨工作区');
+        }
         const result = await page.eval(layout);
         assert.equal(result.current, '文本块');
         assert.equal(result.reference.length, 3);
@@ -188,24 +194,26 @@ try {
   await wait(`${title} === '文本块' && ${objectId} === ${JSON.stringify(thirdTarget)}`, '双击第三个重叠块切轨并选中');
   await hit(splitter, .5, 2);
   await size(1440, 900);
-  await expectHeight(384);
+  await expectHeight(225);
   await toggleLayer('英文', 2);
   await page.eval(`document.querySelector('${splitter}').focus()`);
+  // 超过短窗上限，验证临时缩窗不会回写较小的偏好。
   await key('ArrowUp', 38);
-  await expectHeight(392);
+  await key('ArrowUp', 38);
+  await expectHeight(241);
   await go('lyrics');
-  await expectHeight(392);
+  await expectHeight(241);
   assert.equal((await page.eval(layout)).reference.length, 2);
   await size(1024, 640);
   await expectHeight(235);
   await go('orchestration');
   await size(1440, 900);
-  await expectHeight(392);
+  await expectHeight(241);
   await hit(splitter, .5, 2);
-  await expectHeight(384);
+  await expectHeight(225);
   await toggleLayer('英文', 3);
   await go('appearance');
-  await expectHeight(384);
+  await expectHeight(225);
   console.log('参考轨显隐、手调高度、缩窗上限和双击复位跨页通过');
   await ui.click(page, 'button', '切换到中文');
   await wait(title + " === '中文'", '跟随译文叠在波形上');
@@ -213,7 +221,7 @@ try {
   assert.equal(await page.eval(revision), before);
   assert.deepEqual(errors, []);
   await size(1440, 900);
-  await settings(original.skin, original.picture);
+  await settings(original.skin, original.legacy);
   await shell.closeProject(page);
   console.log('多来源、重叠角标、只选中、切轨和同屏分行通过，工程修订保持不变');
 } catch (error) {

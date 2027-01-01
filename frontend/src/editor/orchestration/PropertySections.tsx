@@ -41,6 +41,7 @@ import { InspectorNumberField as NumberField } from '../ui/InspectorNumberField'
 import { FormDialog } from '../ui/FormDialog';
 import { Group, Note } from '../workspace/panel';
 import type { OrchestrationResult } from './orchestration-store';
+import { PictureTransform } from './PictureTransform';
 
 /** 属性编辑（G21）：不可用时 block 是原因；run 发一条属性命令，成功时提示 done 并可撤销。 */
 export interface PropertyActions {
@@ -62,12 +63,24 @@ const ratio = (percent: number) => percent / 100;
 const kindBlockOf = (block: string | undefined, node: OrchestrationNode) => (node.layout?.kind === 'SlotSequence' ? undefined : block);
 
 /** 位置（X、Y、旋转、缩放、锚点）：外层位置与内部布局的默认位置共用。 */
-function PlacementFields(props: { placement: OrchestrationPlacement; stacked?: boolean; disabled: boolean; className: string; onCommit: (patch: Partial<OrchestrationPlacement>) => void }) {
+function PlacementFields(props: {
+  placement: OrchestrationPlacement;
+  embedded?: boolean;
+  block?: string | undefined;
+  stacked?: boolean;
+  disabled: boolean;
+  className: string;
+  onCommit: (patch: Partial<OrchestrationPlacement>) => void;
+}) {
   const p = props.placement;
-  return (
-    <div className={`g2 ${props.className}`}>
-      {!props.stacked && <NumberField label="X" labelPlacement="inside" suffix="%" value={toPercent(p.x)} disabled={props.disabled} onCommit={(v) => props.onCommit({ x: ratio(v) })} />}
-      {!props.stacked && <NumberField label="Y" labelPlacement="inside" suffix="%" value={toPercent(p.y)} disabled={props.disabled} onCommit={(v) => props.onCommit({ y: ratio(v) })} />}
+  const xy = !props.stacked && (
+    <>
+      <NumberField label="X" labelPlacement="inside" suffix="%" value={toPercent(p.x)} disabled={props.disabled} onCommit={(v) => props.onCommit({ x: ratio(v) })} />
+      <NumberField label="Y" labelPlacement="inside" suffix="%" value={toPercent(p.y)} disabled={props.disabled} onCommit={(v) => props.onCommit({ y: ratio(v) })} />
+    </>
+  );
+  const transform = (
+    <>
       <NumberField
         label="旋转"
         labelPlacement="inside"
@@ -78,8 +91,20 @@ function PlacementFields(props: { placement: OrchestrationPlacement; stacked?: b
       />
       <NumberField label="缩放" labelPlacement="inside" step={0.01} suffix="×" value={roundTo(p.scale, 3)} greaterThan={0} disabled={props.disabled} onCommit={(scale) => props.onCommit({ scale })} />
       <Select label="锚点" labelPlacement="inside" value={p.anchor} options={anchorOptions(p.anchor)} disabled={props.disabled} className="span2" onChange={(anchor) => props.onCommit({ anchor })} />
-    </div>
+    </>
   );
+  if (props.embedded) return (
+    <PictureTransform anchor title="位置与变换" rotationDegrees={p.rotationDegrees} scale={p.scale} block={props.block}
+      position={props.stacked
+        ? <Note>父级自动排列位置。可在画面结构中调整顺序，或在布局中调整参考框。</Note>
+        : <div className={`g2 ${props.className}`}>{xy}</div>}
+      more={<>
+        <div className="g2">{transform}</div>
+        {!props.stacked && <Note>X、Y 表示锚点在父级参考框里的位置，可以超出 0～100%。</Note>}
+      </>}
+    />
+  );
+  return <div className={`g2 ${props.className}`}>{xy}{transform}</div>;
 }
 
 /** 位置与变换、参考框（W4 设计 §13.2）：每次提交一条 setNodeGeometry，带完整的位置和参考框。 */
@@ -98,21 +123,27 @@ export function GeometrySection(props: GeometryProps) {
   );
 }
 
-export function PlacementSection(props: GeometryProps) {
+export function PlacementSection(props: GeometryProps & { embedded?: boolean }) {
   const { node, actions } = props;
   const commit = commitWith(actions);
   const disabled = !!actions.block || actions.busy;
   const name = nodeName(props.model, node);
   const stacked = isStackChild(props.model, node.id);
+  const fields = (
+    <PlacementFields
+      placement={node.placement}
+      embedded={!!props.embedded}
+      block={actions.block}
+      stacked={stacked}
+      disabled={disabled}
+      className="node-placement"
+      onCommit={(placement) => commit(geometryCommand(node, { placement }), `已调整“${name}”的位置`)}
+    />
+  );
+  if (props.embedded) return fields;
   return (
     <Group title="位置与变换">
-      <PlacementFields
-        placement={node.placement}
-        stacked={stacked}
-        disabled={disabled}
-        className="node-placement"
-        onCommit={(placement) => commit(geometryCommand(node, { placement }), `已调整“${name}”的位置`)}
-      />
+      {fields}
       <Note>{stacked
         ? '父级按顺序自动排列。可在结构树中上移、下移，或调整下方参考框的尺寸。'
         : 'X、Y 是锚点在父级参考框里的位置，可以超出 0～100%（在父级参考框外）。'}</Note>

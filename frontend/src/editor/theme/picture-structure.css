@@ -1,0 +1,18 @@
+.picture-structure-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  flex-wrap: wrap;
+}
+
+.picture-structure-tools .btn.sm:not(.icon) {
+  padding-inline: 6px;
+}
+
+/* 虚线只表示菜单所指的节点，保留原选区底色。 */
+.structure-tree .tree-cell:has([data-menu-target]) {
+  outline: 1px dashed var(--primary);
+  outline-offset: -2px;
+}

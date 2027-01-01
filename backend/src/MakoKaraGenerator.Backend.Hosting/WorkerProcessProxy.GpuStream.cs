@@ -147,7 +147,7 @@ public sealed partial class WorkerProcessProxy
                     || updated.InputGeneration != nextInputGeneration || updated.WorkerPid != ProcessId
                     || !CanonicalUInt64(updated.PoolGeneration))
                     throw InvalidGpuStream();
-            }, deadline.Token, requirePackageRuntimeGuards: true).ConfigureAwait(false);
+            }, deadline.Token, requirePackageRuntimeGuards: true, updateTrace: trace).ConfigureAwait(false);
 
             if (reply.Kind == "error")
             {

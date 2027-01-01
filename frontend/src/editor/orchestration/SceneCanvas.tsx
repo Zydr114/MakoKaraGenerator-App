@@ -187,7 +187,7 @@ export function SceneCanvas(props: {
         {available && mode === 'time' && !playing && audio && audioState.status === 'ready' &&
           props.leadIn && leadInUs !== undefined && !error && measured.status !== 'measuring'
           ? <LeadInPosition audio={audio} leadIn={props.leadIn} />
-          : <span className="canvas-hint" title={hint}>{hint}</span>}
+          : <span className="canvas-hint" title={hint}>{picture && hint === MODE_HINT.time ? '双击歌词选句' : hint}</span>}
         <span className="spacer" />
         <IconButton
           icon={showFrames && available ? 'visibility' : 'visibility_off'}

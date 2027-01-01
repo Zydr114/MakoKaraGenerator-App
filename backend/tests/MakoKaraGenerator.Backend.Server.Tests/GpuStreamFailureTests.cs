@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Text.Json;
 using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
 using MakoKaraGenerator.Rendering;
@@ -10,6 +11,83 @@ namespace MakoKaraGenerator.Backend.Server.Tests;
 [Collection("ProcessEnvironment")]
 public sealed class GpuStreamFailureTests : PreviewTransportTestBase
 {
+    [Fact]
+    public async Task Replacement_trace_spans_membership_wait_and_reports_rejection_without_identifiers()
+    {
+        await using Fixture fixture = await Fixture.Create();
+        const string key = "MAKO_PREVIEW_DIAGNOSTICS", prefix = "PREVIEW_DIAGNOSTIC ", stream = "private-stream";
+        string? original = Environment.GetEnvironmentVariable(key);
+        TextWriter stderr = Console.Error;
+        using var log = new StringWriter();
+        var gate = (SemaphoreSlim)typeof(PreviewBackendService).GetField("_membership",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Service)!;
+        try
+        {
+            Environment.SetEnvironmentVariable(key, "1");
+            Console.SetError(log);
+            await gate.WaitAsync();
+            Task<BackendOperationResult<GpuPreviewStreamState>> request;
+            try
+            {
+                request = fixture.Service.ReplaceGpuStreamAsync(fixture.Client.ClientId, stream,
+                    new("1", fixture.Source, fixture.Metadata()));
+                Assert.False(request.IsCompleted);
+                Assert.Contains("\"begin\"", log.ToString());
+                Assert.DoesNotContain("\"queue\"", log.ToString());
+            }
+            finally { gate.Release(); }
+            var result = await request;
+            Assert.False(result.Accepted);
+            Assert.DoesNotContain(stream, log.ToString());
+            var events = log.ToString().Split('\n').Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(line => JsonSerializer.Deserialize<JsonElement>(line[prefix.Length..]))
+                .Where(e => e.GetProperty("operation").GetString() == "replace").ToArray();
+            Assert.Equal(["begin", "queue", "finished"], events.Select(e => e.GetProperty("stage").GetString()));
+            Assert.Single(events.Select(e => e.GetProperty("id").GetInt64()).Distinct());
+            Assert.Equal(result.Error!.Code.ToString(), events[^1].GetProperty("code").GetString());
+        }
+        finally
+        {
+            Console.SetError(stderr);
+            Environment.SetEnvironmentVariable(key, original);
+        }
+    }
+
+    [Theory]
+    [InlineData("CHANGE", "WorkerPackageProtocolInvalid", "通信协议校验失败")]
+    [InlineData("CHANGE", "WorkerGpuStreamProtocolInvalid", "通信协议校验失败")]
+    [InlineData("CREATE", "WorkerProtocolInvalid", "通信协议校验失败")]
+    [InlineData("CHANGE", "WorkerPackageCompilationFailed", "效果包编译失败")]
+    [InlineData("CHANGE", "WorkerGpuRenderCancellationTimeout", "未能及时停止")]
+    [InlineData("CHANGE", "WorkerGpuConsumerTimeout", "传输超时")]
+    [InlineData("CHANGE", "WorkerPackageRuntimeFailed", "更新失败")]
+    [InlineData("CREATE", "WorkerPackageRuntimeFailed", "初始化失败")]
+    public void Stream_failure_preserves_code_without_disclosing_worker_details(string stage, string code, string expected)
+    {
+        Assert.True(PreviewBackendService.TryMapGpuStreamException(stage,
+            new WorkerProtocolException("private-path", code), false, out var failure));
+        Assert.Equal(BackendErrorCode.PreviewUnavailable, failure!.Code);
+        Assert.Equal(code, failure.FailureCode);
+        Assert.Contains(expected, failure.Message);
+        Assert.DoesNotContain("private-path", failure.Message);
+    }
+
+    [Fact]
+    public void Stream_change_timeout_shutdown_and_broken_pipe_have_distinct_diagnostics()
+    {
+        Assert.True(PreviewBackendService.TryMapGpuStreamException("CHANGE", new OperationCanceledException(), false, out var change));
+        Assert.Equal("GpuStreamChangeTimeout", change!.FailureCode);
+        Assert.Contains("更新超时", change.Message);
+        Assert.True(PreviewBackendService.TryMapGpuStreamException("CREATE", new TimeoutException(), false, out var open));
+        Assert.Equal("GpuStreamOpenTimeout", open!.FailureCode);
+        Assert.Contains("初始化超时", open.Message);
+        Assert.True(PreviewBackendService.TryMapGpuStreamException("CHANGE", new OperationCanceledException(), true, out var shutdown));
+        Assert.Equal(BackendErrorCode.SessionClosing, shutdown!.Code);
+        Assert.True(PreviewBackendService.TryMapGpuStreamException("CHANGE", new EndOfStreamException(), false, out var eof));
+        Assert.Equal("GpuStreamIoFailed", eof!.FailureCode);
+        Assert.Contains("通信已中断", eof.Message);
+    }
+
     [Fact]
     public async Task Consumer_failure_requires_claimed_exact_identity_and_terminates_only_owned_worker_without_reopening_quota()
     {

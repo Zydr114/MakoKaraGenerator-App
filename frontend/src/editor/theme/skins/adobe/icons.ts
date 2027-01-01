@@ -16,6 +16,8 @@ export const adobeIcons: IconSet = {
     home: 'M2 11 12 3l10 8M5 9v12h5v-7h4v7h5V9',
     lyrics: caption + 'M6 9h12M6 13h8',
     'lyrics-fill': caption + 'M5 8v2h14V8ZM5 12v2h10v-2Z',
+    image: 'M2 5h20v14H2ZM6 15h12M8 11h8M6 2h12M6 22h12',
+    waves: 'M2 11v2m4-7v12m4-15v18m4-13v8m4-11v14m4-9v4',
     dashboard: panels,
     'dashboard-fill': panels,
     style: 'M3 3h12v12H3ZM5 19h14V6M7 22h15V8',

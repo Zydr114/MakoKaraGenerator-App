@@ -267,7 +267,7 @@ export function StaticTextFields<M extends StyleMaterial>(props: {
       <Group title={props.countdown ? '待唱' : '文字外观'} className="lead-in-appearance-group">
         {staticPaint(current.pending.fill)
           ? <MaterialRow label={prefix + '填充'} material={current.pending.fill} disabled={locked} onChange={(fill) => commitPending({ fill })} />
-          : <Note>填充使用包材质或表达式，可在外观页调整。</Note>}
+          : <Note>填充使用包材质或表达式，此处无法直接修改。</Note>}
         {props.fillPresets}
         {staticLayers(current.pending.strokes) ? <AppearanceRow label={prefix + '描边'}>
           <Select<'on' | 'off'>
@@ -288,7 +288,7 @@ export function StaticTextFields<M extends StyleMaterial>(props: {
               onChange={(strokes) => commitPending({ strokes })}
             />
           )}
-        </AppearanceRow> : <Note>描边使用包材质或表达式，可在外观页调整。</Note>}
+        </AppearanceRow> : <Note>描边使用包材质或表达式，此处无法直接修改。</Note>}
         <ShadowEditor
           label={prefix + '阴影'}
           shadow={current.pending.shadow}
@@ -490,7 +490,7 @@ function ShadowEditor(props: {
                 onChange={(gradient) => props.onChange({ ...editable, gradient })}
               />
             )}
-          </> : <Note>阴影颜色使用表达式，可在外观页调整。</Note>}
+          </> : <Note>阴影颜色使用表达式，此处无法直接修改。</Note>}
           <div className="ctl-row">
             <span className="sub-lbl">不透明度</span>
             <InlineSlider label={`${props.label}不透明度`} value={editable.opacity} min={0} max={1} step={0.01} format={percent} disabled={props.disabled} onCommit={(opacity) => props.onChange({ ...editable, opacity })} />
@@ -533,7 +533,7 @@ function GlowEditor(props: {
           disabled={props.disabled}
           onChange={props.onMode}
         />
-        {editable?.colorExpression ? <Note>辉光颜色使用表达式，可在外观页调整。</Note> : editable && (
+        {editable?.colorExpression ? <Note>辉光颜色使用表达式，此处无法直接修改。</Note> : editable && (
           <ColorField
             label={`${props.label}颜色`}
             labelPlacement="none"

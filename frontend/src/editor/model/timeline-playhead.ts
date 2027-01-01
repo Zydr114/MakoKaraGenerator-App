@@ -4,6 +4,7 @@
 import {
   DEFAULT_PLAYHEAD_ANCHOR_RATIO,
   clampStart,
+  endUs,
   follow,
   followFixedPlayhead,
   type Viewport,
@@ -81,6 +82,12 @@ export function shouldAutoScrollFixedPlayhead(
 
 export function isPlayheadDetached(state: PlayheadFollowState): boolean {
   return state.enabled && state.mode === 'detached';
+}
+
+/** 从属性栏跳到屏外时保留缩放比例和前文。屏内定位不打断已有的取景。 */
+export function revealPausedSeek(viewport: Viewport, us: number, durationUs: number): Viewport {
+  if (durationUs <= 0 || (us >= viewport.startUs && us <= endUs(viewport))) return viewport;
+  return clampStart(followFixedPlayhead(viewport, us), durationUs);
 }
 
 /**

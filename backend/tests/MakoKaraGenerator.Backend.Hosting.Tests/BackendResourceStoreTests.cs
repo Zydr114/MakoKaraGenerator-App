@@ -138,6 +138,7 @@ public sealed class BackendResourceStoreTests
     }
 
     [Theory]
+    [InlineData("song.krl", "text/plain")]
     [InlineData("song.kra", "text/plain")]
     [InlineData("song.lrc", "text/plain")]
     [InlineData("song.txt", "text/plain")]

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from 'react';
 import type { AppearancePageProps } from '../appearance/AppearancePanels';
-import { watchPlaybackShortcut } from '../audio/playback-shortcut';
+import { isPlaybackSpace, watchPlaybackShortcut } from '../audio/playback-shortcut';
 import { lineTarget, tokenTarget } from '../model/appearance-targets';
 import { stepToken } from '../model/lyrics';
 import { isEditing } from '../ui/is-editing';
@@ -35,7 +35,7 @@ export function usePictureKeys(props: AppearancePageProps, selection: PictureSel
       onDelete();
       return;
     }
-    if (target?.closest('[role="treegrid"], [role="grid"], [role="tablist"], [role="slider"], [role="switch"], input, button:focus-visible')) return;
+    if (target?.closest('[role="treegrid"], [role="grid"], [role="tablist"], [role="slider"], [role="switch"], input, summary, button:focus-visible')) return;
     if (!only || (only.kind !== 'line' && only.kind !== 'token')) return;
     const lines = session.linesOf(only.branchId);
     const index = lines.findIndex(l => l.id === only.lineId);
@@ -53,7 +53,9 @@ export function usePictureKeys(props: AppearancePageProps, selection: PictureSel
     }
   });
   useEffect(() => {
-    const playback = watchPlaybackShortcut(toggle);
+    // 检查器的展开按钮同时支持空格和 Enter，不能在捕获阶段把它们交给播放控制器。
+    const playback = watchPlaybackShortcut(toggle, event => isPlaybackSpace(event) &&
+      !(event.target instanceof Element && event.target.closest('.picture-inspector summary, .picture-inspector button[aria-expanded], .picture-browser button, .picture-browser [role=treeitem]')));
     const onKey = (event: KeyboardEvent) => { if (!playback.overlayActive()) handle(event); };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); playback.dispose(); };

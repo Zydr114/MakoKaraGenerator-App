@@ -1,9 +1,7 @@
 :root[data-skin='adobe'] {
   /* 亮色和暗色下都用同一枚实色操作按钮。文字、图标和焦点线采用适配背景的强调色。 */
   .btn { gap: 4px; }
-  .btn.filled:not(.danger),
-  .seg-btn[data-selected],
-  .transport .play:not([data-disabled]) {
+  .btn.filled:not(.danger) {
     background-color: var(--secondary);
     color: var(--on-secondary);
   }
@@ -24,8 +22,7 @@
   }
   .btn.icon.lg .ic { width: 20px; height: 20px; }
   .tag { height: 18px; padding-inline: 5px; }
-  .btn.filled:not(.danger):is([data-hovered], [data-pressed]),
-  .seg-btn[data-selected]:is([data-hovered], [data-pressed]) {
+  .btn.filled:not(.danger):is([data-hovered], [data-pressed]) {
     background-image: linear-gradient(rgb(0 0 0 / 12%) 0 0);
   }
 
@@ -36,7 +33,7 @@
     gap: 4px;
   }
   .field.select { background-color: var(--surface-high); }
-  .tf:not([data-invalid], [data-open]) .field:not(:focus-within, [data-focus-visible]) {
+  .tf:not([data-invalid], [data-open]) .field:not(:focus-within, [data-focus-visible], :has(input[data-scrub])) {
     box-shadow: inset 0 0 0 1px var(--outline-variant);
   }
   .field.select .arrow { margin-right: -4px; }
@@ -44,7 +41,7 @@
     color: var(--accent);
     font-variant-numeric: tabular-nums;
   }
-  .tf .field:has(input[data-scrub]):not(:focus-within) {
+  .tf:not([data-invalid]) .field:has(input[data-scrub]):not(:focus-within, :has(input[data-scrubbing])) {
     background: transparent;
     box-shadow: none;
   }
@@ -53,10 +50,11 @@
     font-weight: var(--fw-medium);
     font-variant-numeric: tabular-nums;
   }
-  input[data-scrub]:hover:not(:focus), input[data-scrubbing] {
-    text-decoration: underline;
+  input[data-scrub]:not(:focus) {
+    text-decoration: underline dotted;
     text-underline-offset: 3px;
   }
+  input[data-scrub]:hover:not(:focus), input[data-scrubbing] { text-decoration-style: solid; }
   .transport-time { font-family: var(--font-mono); }
   .slider-rail::before, .slider-rail::after {
     height: 2px;
@@ -71,13 +69,14 @@
     background: var(--on-surface-variant);
   }
   .slider-thumb:is([data-dragging], [data-hovered], [data-focus-visible]) { background: var(--accent); }
-  .seg { background: var(--surface-high); }
+  .seg { background: var(--surface-low); }
+  .seg, .seg-btn + .seg-btn { border-color: var(--outline-variant); }
   .seg-btn, .seg.sm .seg-btn {
     height: max(var(--target-min), calc(var(--control) - 2px));
     padding-inline: 8px;
     gap: 4px;
   }
-  .seg-btn[data-selected][data-focus-visible] { box-shadow: inset 0 0 0 2px var(--on-secondary); }
+  .seg-btn[data-selected]:not([data-focus-visible]) { box-shadow: inset 0 -2px var(--accent); }
   .switch-btn, .radio-btn, .checkbox-btn {
     gap: 6px;
     min-height: var(--target-min);
@@ -97,12 +96,12 @@
 
   /* 同一条窄工具栏内，工作区页签和操作按钮分开表达。 */
   .app-bar {
-    height: 40px;
+    height: 38px;
     padding-inline: 6px;
     background: var(--surface-low);
     box-shadow: inset 0 -1px var(--line);
   }
-  .brand, .brand img { width: 28px; height: 28px; }
+  .brand, .brand img { width: 26px; height: 26px; }
   .pages, .tab-list.pill { gap: 0; }
   .page-tab, .tab-list.pill .tab, .tab-list.line .tab {
     height: 30px;
@@ -123,6 +122,7 @@
   .tab-list.line { padding-inline: 4px; background: var(--surface-low); }
   .tab-list.line .tab { height: 32px; }
   .status-bar {
+    height: 22px;
     background: var(--surface-low);
     box-shadow: inset 0 1px var(--line);
     padding-inline: 8px;
@@ -148,7 +148,15 @@
   }
   .timeline-toolbar { height: 36px; }
   .timeline-canvas { margin: 0; }
-  .transport .play { width: 28px; height: 28px; border-radius: var(--radius-button); }
+  .timeline-current-hint { font-size: var(--fs-xs); }
+  .timeline-reference-body { --fs-xxs: var(--fs-xs); }
+  .transport .play { width: 28px; height: 28px; border-radius: 50%; }
+  .transport .play:not([data-disabled]) {
+    background-color: transparent;
+    color: var(--stage-ink);
+    border: 1px solid var(--stage-ink3);
+  }
+  .transport .play[data-hovered] { color: var(--accent); border-color: var(--accent); }
   .transport .play .ic { width: 18px; height: 18px; }
   .transport-rate-step, .transport-pitch-button { height: var(--control); }
   .no-audio-bar { min-height: 36px; }
@@ -181,6 +189,29 @@
   .basic-fields, .fx-app-section { gap: 5px; padding: 6px 10px 8px; }
   .basic-property { min-height: var(--control); }
   .lseg, .ltools { padding: 6px 8px; }
+
+  /* 画面页与全宽时间轴共用窗口高度。歌词行、展开柄和字按钮保留最小命中区。 */
+  .picture-browser > .pane-head { height: 34px; padding-inline: 10px 6px; }
+  .picture-browser .tsearch { padding: 0 6px 4px; }
+  .atree { padding-inline: 0; }
+  .at { height: var(--control); gap: 4px; padding-inline-end: 6px; }
+  .at:not(.sel) .n { color: var(--ink-faint); }
+  .at.line-row:not(.sel, :hover) .car[aria-label='展开']:not(:focus-visible) { opacity: 0.72; }
+  .at.sel { box-shadow: inset 3px 0 var(--accent); }
+  .tokchips { gap: 2px; padding: 2px 6px 4px 32px; }
+  .tok.sel:not(:focus-visible) { box-shadow: inset 0 -2px var(--accent); }
+  .picture .orch-canvas .canvasbar { height: 34px; background-color: var(--stage); box-shadow: none; }
+  .picture .stage-canvas .preview-panel { padding: 0 8px 6px; }
+  .picture-heading .ihead { padding: 4px 6px; gap: 2px; }
+  .picture-heading .as-words .btn { min-width: var(--target-min); padding-inline: 6px; }
+  .picture-layout > .grp { padding: 4px 8px 6px; gap: 4px; }
+  .picture-layout > .grp .g2 { gap: 4px 6px; }
+  .picture-section > :is(summary, .picture-section-toggle) { min-height: 29px; padding: 3px 8px; }
+  .picture-inspector .template-grp:not(.assigned) { padding: 4px 8px; }
+  .picture-inspector .template-grp.assigned { margin: 4px 8px; padding: 8px; gap: 6px; }
+  .picture-common > .basic-fields { padding: 4px 8px; gap: 3px; }
+  .picture-assignment .sect > header { height: auto; }
+  .basic-category .basic-heading[aria-expanded=true] .chev { color: var(--accent); }
 
   /* 最近工程用连续的行与细分隔，保留缺失文件和不兼容工程的独立状态。 */
   .home-head { padding-inline: 10px; gap: 6px; }

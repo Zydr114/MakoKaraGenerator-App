@@ -9,7 +9,7 @@ import { DEMOS, DEMO_TITLE, DEMO_ARTIST, type DemoKind } from './demo-options';
 export function DemoProjectDialog(props: {
   ready: boolean;
   onClose: () => void;
-  onEnter: (session: EditorSession, page: 'orchestration' | 'appearance') => void;
+  onEnter: (session: EditorSession, page: 'picture') => void;
 }) {
   const [kind, setKind] = useState<DemoKind>('classic');
   const [busy, setBusy] = useState('');
@@ -22,7 +22,7 @@ export function DemoProjectDialog(props: {
     try {
       const { openDemoProject } = await import('./demo-project');
       const session = await openDemoProject(client, kind, setBusy);
-      props.onEnter(session, kind === 'neon' ? 'appearance' : 'orchestration');
+      props.onEnter(session, 'picture');
     } catch (e) {
       setError('打开示例失败：' + errorText(e));
       setBusy('');

@@ -21,8 +21,10 @@ const { values } = parseArgs({ options: {
   'full-input': { type: 'boolean', default: false },
   'verify-single-worker': { type: 'boolean', default: false },
   seeks: { type: 'boolean', default: false },
+  'seeks-during-replace': { type: 'boolean', default: false },
   stress: { type: 'boolean', default: false },
 } });
+if (values['seeks-during-replace']) values.seeks = true;
 if (values.seeks && !values.project) throw new Error('--seeks requires a full-length --project');
 if (values.stress) values['verify-single-worker'] = true;
 if (values['verify-single-worker']) values.stages = true;
@@ -138,6 +140,25 @@ try {
     lastDrawnTimeUs: await page.eval('window.__latencyEvents.at(-1)?.event.timeUs ?? null') };
   if (values.seeks) {
     result.seeks = [];
+    // Hold only the source PUT in our isolated acceptance session. No timing
+    // assumption about Worker speed and no production delay hook are needed.
+    let held;
+    if (values['seeks-during-replace']) {
+      const current = await page.eval('window.makoGpuPreviewAcceptance.current()');
+      const paused = Promise.withResolvers();
+      cdp.on(({ method, params }) => {
+        if (method !== 'Fetch.requestPaused') return;
+        if (params.request.method === 'PUT') paused.resolve(params.requestId);
+        else void page.send('Fetch.continueRequest', { requestId: params.requestId }).catch(paused.reject);
+      });
+      await page.send('Fetch.enable', { patterns: [{
+        urlPattern: '*/gpu-preview-streams/' + encodeURIComponent(current.streamId) + '/source', requestStage: 'Request',
+      }] });
+      const { sourceRevision } = await page.eval('window.makoGpuPreviewAcceptance.setBackground(32,24,16,255)');
+      const timer = setTimeout(() => paused.reject(new Error('No in-flight source PUT to hold')), 15000);
+      try { held = { requestId: await paused.promise, current, sourceRevision }; }
+      finally { clearTimeout(timer); }
+    }
     // Match both the production timeline's displayed millisecond and this stream generation.
     // The timer is captured by the page itself. CDP scheduling and polling are outside the interval.
     for (const fraction of [.24, .78, .32, .68, .43, .14, .59, .37]) {
@@ -169,6 +190,29 @@ try {
       const sample = await page.eval('window.__latencyMatch');
       result.seeks.push(sample);
       console.log(`seek ${sample.targetMs} ms in ${sample.latencyMs.toFixed(1)} ms`);
+    }
+    if (held) {
+      const { current, requestId, sourceRevision } = held;
+      if (!result.seeks.every(({frame}) => frame.streamId === current.streamId &&
+          frame.producerEpoch === current.producerEpoch && frame.inputGeneration === current.inputGeneration)) {
+        throw new Error('Unexpected stream change while holding source PUT');
+      }
+      await page.send('Fetch.continueRequest', { requestId });
+      await page.send('Fetch.disable');
+      const last = result.seeks.at(-1).frame;
+      await page.waitFor(`(() => {
+        const stream = window.makoGpuPreviewAcceptance.current();
+        if (!stream || stream.source.sourceRevision !== ${JSON.stringify(sourceRevision)} ||
+            stream.inputGeneration === ${JSON.stringify(current.inputGeneration)}) return false;
+        return window.__latencyEvents.some(({ event: e }) => e.streamId === stream.streamId &&
+          e.producerEpoch === stream.producerEpoch && e.inputGeneration === stream.inputGeneration &&
+          e.timelineResetId === ${JSON.stringify(last.timelineResetId)} && e.timeUs === ${last.timeUs});
+      })()`, 'Updated source drawn at the final seek position', 15000);
+      const next = await page.eval('window.makoGpuPreviewAcceptance.current()');
+      if (next.streamId !== current.streamId || next.producerEpoch !== current.producerEpoch ||
+          next.poolGeneration !== current.poolGeneration) throw new Error('Lost the original pool during hot replacement');
+      result.seekDuringReplacement = { previousGeneration: current.inputGeneration, generation: next.inputGeneration,
+        sourceRevision, timeUs: last.timeUs };
     }
   }
   const targets = values.stress ? ['edit'] : ['appearance', 'orchestration', 'edit'];

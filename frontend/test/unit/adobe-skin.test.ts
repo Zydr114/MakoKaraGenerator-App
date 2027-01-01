@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { COLOR_ROLES, type ColorRole } from '../../src/editor/theme/colors';
 import { contrastRatio, type Rgb } from '../../src/editor/theme/rgb';
 import { adobePalette } from '../../src/editor/theme/skins/adobe/scheme';
+import { buildTimelinePalette } from '../../src/editor/theme/timeline';
 
 const { defaultSeed, presets, buildScheme } = adobePalette;
 
@@ -11,14 +13,28 @@ function rgb(hex: string): Rgb {
 }
 
 describe('Adobe 紧凑工作台', () => {
-  it('两种模式下的主按钮均保留图标紫色，面板不会随用户选色偏色', () => {
-    expect(defaultSeed).toBe('#873AFB');
+  it('工作区与时间轴同步放大文字，控件保留紧凑尺寸', () => {
+    const css = readFileSync(new URL('../../src/editor/theme/skins/adobe/tokens.css', import.meta.url), 'utf8');
+    const sizes = Object.fromEntries([...css.matchAll(/--([a-z-]+):\s*([\d.]+)px;/g)].map(([, key, value]) => [key, Number(value)]));
+    expect(sizes).toMatchObject({
+      'fs-xs': 12.1, 'fs-sm': 13.2, fs: 13.2, 'fs-lg': 14.3, 'fs-title': 15.4, 'fs-dialog': 16.5,
+      'control-sm': 24, control: 26, 'target-min': 24,
+    });
+    const { fonts } = buildTimelinePalette(() => '', { skin: 'adobe', spectrogramBackdrop: false });
+    expect(fonts.line.px).toBe(sizes.fs);
+    expect(fonts.token.px).toBe(sizes.fs);
+    expect(fonts.ruler.px).toBe(sizes['fs-xs']);
+  });
+
+  it('钴蓝为初始强调色，旧标志紫可选，面板不会随用户选色偏色', () => {
+    expect(defaultSeed).toBe('#057AD4');
     expect(presets[0]?.[0]).toBe(defaultSeed);
+    expect(presets).toContainEqual(['#873AFB', '标志紫']);
     for (const dark of [false, true]) {
       const original = buildScheme({ seed: defaultSeed, dark, vivid: false });
-      expect(original.secondary).toBe('#873afb');
+      expect(buildScheme({ seed: '873afb', dark, vivid: false }).secondary).toBe('#873afb');
       expect(buildScheme({ seed: 'bad', dark, vivid: false })).toEqual(original);
-      expect(buildScheme({ seed: '873afb', dark, vivid: false })).toEqual(original);
+      expect(buildScheme({ seed: '057ad4', dark, vivid: false })).toEqual(original);
       const bright = buildScheme({ seed: defaultSeed, dark, vivid: true });
       expect(bright['primary-container']).not.toEqual(original['primary-container']);
       expect(bright['code-keyword']).not.toEqual(original['code-keyword']);

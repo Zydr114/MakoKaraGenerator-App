@@ -21,7 +21,7 @@ import { OrchestrationStore } from './orchestration/orchestration-store';
 import { EditorSession, errorText, type EditorState } from './session/editor-session';
 import { AppBar, type EditPage, type Page } from './shell/AppBar';
 import type { AppSettingsTab } from './shell/AppSettings';
-import { usePicturePreference } from './shell/usePicturePreference';
+import { isLegacyPage, useLegacyInterface } from './shell/useLegacyInterface';
 import { LazyDialogBoundary, LazyPageBoundary, retryableLazy } from './shell/LazyBoundary';
 import { sameTimingSpot, type CheckFix, type SettingsGroup, type TimingSpot } from './model/export-readiness';
 import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
@@ -54,7 +54,10 @@ const LazyDeepLinkInstallDialog = retryableLazy(() => import('./market/DeepLinkI
 export function App() {
   const snapshot = useConnection();
   const [session, setSession] = useState<EditorSession | null>(null);
-  const [page, setPage] = useState<Page>('home');
+  const legacy = useLegacyInterface();
+  const [requestedPage, setPage] = useState<Page>('home');
+  // 仍在屏幕上的提示、延迟执行的草稿确认等，可能持有关闭旧版前的跳转回调。
+  const page = !legacy.enabled && isLegacyPage(requestedPage) ? 'picture' : requestedPage;
   const lyricsGuard = useRef<LyricsDraftGuard | null>(null);
   const leaveLyrics = (run: () => void) => {
     if (lyricsGuard.current) lyricsGuard.current.requestSwitch(run);
@@ -72,7 +75,6 @@ export function App() {
   const settingsTrigger = useRef<HTMLElement | null>(null);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [appSettingsTab, setAppSettingsTab] = useState<AppSettingsTab>();
-  const picture = usePicturePreference();
   const [aboutOpen, setAboutOpen] = useState(false);
   /** 进导出页之前的编辑页，“返回编辑”回到这里。 */
   const [editPage, setEditPage] = useState<EditPage>('lyrics');
@@ -107,7 +109,7 @@ export function App() {
   const [marketReturn, setMarketReturn] = useState<{ page: Page; projectSessionId: string | null } | null>(null);
   const [requestedSection, setRequestedSection] = useState<LibrarySectionRequest>();
   const librarySectionSeq = useRef(0);
-  /** 从外观页进样式库编辑副本时的返回栏（只是界面状态，W7 设计 §2.7）；离开样式库或换工程时清掉。 */
+  /** 从画面或旧版外观页进样式库编辑副本时的返回栏（只是界面状态，W7 设计 §2.7）；离开样式库或换工程时清掉。 */
   const [libraryReturn, setLibraryReturn] = useState<(EditCopyRequest & { projectSessionId: string; page: 'picture' | 'appearance' }) | null>(null);
   const [returnTrial, setReturnTrial] = useState<ReturnTrial | null>(null);
   const endReturnTrial = useCallback(() => setReturnTrial(null), []);
@@ -209,7 +211,7 @@ export function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [session]);
 
-  const enter = useCallback((next: EditorSession, start: EditPage = 'lyrics') => {
+  const enter = useCallback((next: EditorSession, start: 'lyrics' | 'picture' = 'lyrics') => {
     setHomeMessage(null);
     setSession((current) => {
       if (current && current !== next) current.dispose();
@@ -235,8 +237,6 @@ export function App() {
 
   /** 切换页面；离开有未保存草稿的样式库先确认。返回是否切换了。 */
   const goto = async (next: Page): Promise<boolean> => {
-    // 市场、样式库和导出保存的返回目标可能早于开关变更。
-    if (next === 'picture' && !picture.enabled) next = 'appearance';
     if (next === page) return true;
     if (page === 'library' && !(await confirmDiscardTemplate(library))) return false;
     if (page === 'library') {
@@ -369,7 +369,7 @@ export function App() {
     <div className="app">
       <AppBar
         page={page}
-        pictureEnabled={picture.enabled}
+        legacyEnabled={legacy.enabled}
         session={session}
         connection={snapshot.state}
         renderDevice={renderDevice}
@@ -405,14 +405,14 @@ export function App() {
                 ...repair, dismiss: () => setRepair(undefined), back: () => void goto('export'),
               } : undefined}
               orchestration={orchestration}
-              onOpen={(next, leadIn) => leaveLyrics(() => {
+              onOpenLegacy={legacy.enabled ? (next, leadIn) => leaveLyrics(() => {
                 if (leadIn) orchestration?.requestLineLeadIn(leadIn);
                 void goto(next);
-              })}
-              onOpenPicture={picture.enabled && pictureSelection ? entry => leaveLyrics(() => {
-                pictureSelection.request(entry);
-                void goto('picture');
               }) : undefined}
+              onOpenPicture={entry => leaveLyrics(() => {
+                pictureSelection?.request(entry);
+                void goto('picture');
+              })}
               onUndo={() => void session.undo()}
               onRedo={() => void session.redo()}
               onSave={() => void saveCurrent()}
@@ -506,9 +506,16 @@ export function App() {
       {appSettingsOpen && (
         <LazyDialogBoundary label="应用设置" onClose={() => setAppSettingsOpen(false)} onRetry={LazyAppSettings.reload}>
           <LazyAppSettings.Component open={appSettingsOpen} initialTab={appSettingsTab}
-            pictureEnabled={picture.enabled} onPictureChange={enabled => {
-              picture.change(enabled);
-              if (!enabled && page === 'picture') void goto('appearance');
+            legacyEnabled={legacy.enabled} onLegacyChange={enabled => {
+              legacy.change(enabled);
+              if (enabled) return;
+              if (isLegacyPage(page)) {
+                pictureSelection?.requestFromLegacy(page);
+                void goto('picture');
+              }
+              setEditPage(current => isLegacyPage(current) ? 'picture' : current);
+              setLibraryReturn(current => current?.page === 'appearance' ? { ...current, page: 'picture' } : current);
+              setMarketReturn(current => current && isLegacyPage(current.page) ? { ...current, page: 'picture' } : current);
             }}
             onClose={() => setAppSettingsOpen(false)} onAbout={() => setAboutOpen(true)} />
         </LazyDialogBoundary>

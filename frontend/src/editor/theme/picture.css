@@ -1,15 +1,13 @@
 .picture-browser,
-.picture-browser > div:not([hidden], .seg) {
+.picture-browser > div:not([hidden]) {
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
-.picture-browser > .seg {
-  margin: 8px 10px;
-  flex: none;
-  width: auto;
+.picture-browser > .pane-head .seg.stretch {
+  flex: 1;
 }
 .picture-browser > div[hidden] { display: none; }
 .picture-reselect {
@@ -18,3 +16,19 @@
   color: var(--on-surface-variant);
 }
 .picture .canvas-overlay:focus-visible { box-shadow: var(--focus-ring-inset); }
+.picture-lyrics-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.picture-lyric-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 4px;
+}
+.picture-lyrics .at.menu-target {
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+}

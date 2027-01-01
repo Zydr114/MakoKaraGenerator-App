@@ -27,3 +27,28 @@
   color: var(--on-surface-variant);
   opacity: var(--disabled-opacity);
 }
+
+/* 位置随所选对象显示，句子的复位按钮同时清除折叠区中的变换。 */
+.picture-position > .g2 {
+  margin: 6px 10px;
+  gap: 4px;
+}
+.picture-position > .line-transform {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: center;
+}
+.picture-position > .note {
+  margin: 4px 10px;
+}
+.picture-position .grp,
+.picture-inspector .lead-in-inspector .grp {
+  padding: 6px 10px 8px;
+  gap: 5px;
+}
+.picture-inspector .lead-in-inspector .ihead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 10px;
+  background: var(--panel);
+}

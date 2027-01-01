@@ -489,6 +489,26 @@ describe('编排对象目标', () => {
     expect(index.other.map(orphanTargetText)).toEqual(['认不出的目标（future）']);
   });
 
+  it('修订先到时等编排确认片段存在，避免删除后预读失效样式', () => {
+    const read = vi.fn<MakoClient['projects']['style']>(() => new Promise(() => undefined));
+    const { session, store } = fakeSession({ projects: { style: read }, supports: f => f === 'project-sessions.style.read' });
+    const target = clipTarget('main', 'c1');
+    store.setOrchestration(MODEL);
+    store.setTargets([target]);
+    read.mockClear();
+    const change = (projectRevision: string) => session.state$.set({ ...session.state,
+      summary: { ...session.state.summary, projectRevision } });
+    change('4');
+    expect(read).not.toHaveBeenCalled();
+    store.setOrchestration({ ...MODEL, revision: revision('4') });
+    expect(read.mock.calls.map(call => call[1])).toEqual([target]);
+    read.mockClear();
+    change('5');
+    store.setOrchestration({ ...MODEL, revision: revision('5'), programByBranch: new Map() });
+    expect(read.mock.calls.some(call => call[1].kind === 'clip')).toBe(false);
+    expect(store.state.reselect).toBeTruthy();
+  });
+
   it('外观状态：片段合成一个目标应用；节点样式读取使用稳定 ID，应用范围独立可改；编排结构更新后去掉失效目标', async () => {
     const read = vi.fn<MakoClient['projects']['style']>(() => new Promise(() => undefined));
     const { store, commands } = fakeSession({ projects: { style: read }, supports: f => f === 'project-sessions.style.read' });

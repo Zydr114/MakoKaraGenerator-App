@@ -127,7 +127,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   appearance: AppearanceStore | null;
   orchestration: OrchestrationStore | null;
   onOpenPicture?: ((entry: PictureEntry) => void) | undefined;
-  onOpenPage: (page: 'appearance' | 'orchestration') => void;
+  onOpenPage?: ((page: 'appearance' | 'orchestration') => void) | undefined;
 }) {
   const {
     session,
@@ -153,13 +153,14 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
   const [calibrating, setCalibrating] = useState(false);
   const [editingKeys, setEditingKeys] = useState(false);
 
-  const model = useObservableSelector<OrchestrationState | undefined, OrchestrationModel | undefined>(orchestration?.state$ ?? NONE, (s) => s?.model);
-  const index = useObservableSelector<AppearanceState | undefined, ApplicationIndex | undefined>(appearance?.state$ ?? NONE, (s) => s?.applications?.index);
+  const model = useObservableSelector<OrchestrationState | undefined, OrchestrationModel | undefined>((onOpenPage && orchestration?.state$) ?? NONE, (s) => s?.model);
+  const index = useObservableSelector<AppearanceState | undefined, ApplicationIndex | undefined>((onOpenPage && appearance?.state$) ?? NONE, (s) => s?.applications?.index);
   const lines = selectedLine ? (state.linesByBranch[selectedLine.branchId] ?? state.lines) : state.lines;
   const branchName = selectedLine ? (state.branches?.find((b) => b.id === selectedLine.branchId)?.name ?? '主歌词') : '主歌词';
   const look = selectedLine && index ? lineAppearance(index, model, selectedLine, lines, branchName) : undefined;
   const placement = selectedLine && model ? linePlacement(model, selectedLine, lines) : undefined;
   const openRange = (page: 'appearance' | 'orchestration') => {
+    if (!onOpenPage) return;
     if (!lineRange || session.navigationRange !== lineRange) {
       toast('选区已变化，请重新确认要编辑的句子。');
       return;
@@ -440,9 +441,8 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
         entry={props.performerEntry} closeEntry={props.closePerformerEntry} />
       <span className="spacer" />
 
-      {/* 右侧紧凑的外观与编排跳转芯片（零丢失原 LineLinks） */}
-      {selectedLine && (look || placement) && (
-        <div className="lt-links" role="group" aria-label="关联的外观与编排">
+      {selectedLine && (props.onOpenPicture || look || placement) && (
+        <div className="lt-links" role="group" aria-label="调整歌词画面">
           {props.onOpenPicture && (
             <AriaButton className="lt-chip" aria-label={lineRange ? `在画面页调整选中的 ${lineRange.lineIds.length} 句` : '在画面页调整本句'}
               onPress={() => {
@@ -454,7 +454,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
               <Icon name="image" /><span className="lt-chip-text">调整画面</span><Icon name="chevron_right" className="lt-chip-go" />
             </AriaButton>
           )}
-          {look && appearance && (
+          {onOpenPage && look && appearance && (
             <AriaButton
               className="lt-chip"
               aria-label={lineRange ? `前往外观页，已选 ${lineRange.lineIds.length} 句`
@@ -470,7 +470,7 @@ export const LyricsToolbar = memo(function LyricsToolbar(props: {
               <Icon name="chevron_right" className="lt-chip-go" />
             </AriaButton>
           )}
-          {placement && orchestration && (
+          {onOpenPage && placement && orchestration && (
             <AriaButton
               className="lt-chip"
               aria-label={lineRange ? `前往编排页，已选 ${lineRange.lineIds.length} 句`

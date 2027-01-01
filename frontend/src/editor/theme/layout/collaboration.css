@@ -1,3 +1,11 @@
+.agent-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+  padding: 5px 12px;
+}
+.agent-request > span { flex: 1; }
 .annotation-bar { padding: 4px 10px; }
 .annotation-frame-tools > span { white-space: nowrap; }
 .annotation-frame-tools .review-scrub {

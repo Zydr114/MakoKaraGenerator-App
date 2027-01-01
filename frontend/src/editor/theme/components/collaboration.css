@@ -1,3 +1,9 @@
+.agent-request {
+  background: var(--surface-high);
+  color: var(--on-surface);
+  font-size: var(--fs-sm);
+  border-bottom: 1px solid var(--line);
+}
 .annotation-bar,
 .review-feedback {
   background: var(--panel);

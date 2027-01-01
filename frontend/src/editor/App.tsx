@@ -3,6 +3,7 @@ import { ObservableValue } from '../client';
 import type { EditCopyRequest, ReturnTrial } from './appearance/AppearancePanels';
 import { AppearanceStore } from './appearance/appearance-store';
 import { AudioController } from './audio/audio-controller';
+import { AgentRequest, type ProjectRequest } from './collaboration/AgentRequest';
 import { hasAttachedAgent, McpGrantStore, NO_MCP } from './collaboration/mcp-grants';
 import { hasPendingReview, prepareReviewClose } from './collaboration/review-registry';
 import { client, renderDevice, useConnection } from './connection';
@@ -77,6 +78,7 @@ export function App() {
     return saveEditorProject(client, session, saveAs, lyricsGuard.current?.saveDraft);
   };
   const [homeMessage, setHomeMessage] = useState<string | null>(null);
+  const [requestedHomeAction, setRequestedHomeAction] = useState<ProjectRequest>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<SettingsGroup>();
   const settingsTrigger = useRef<HTMLElement | null>(null);
@@ -313,7 +315,7 @@ export function App() {
   }, []);
 
   /** 关闭工程：有未保存的修改先问（保存后关闭、不保存、取消）。 */
-  const close = async () => {
+  const close = async (requested?: ProjectRequest) => {
     if (!session || closing === session) return;
     const revision = session.state.summary.projectRevision;
     let policy: 'requireClean' | 'discard' = 'requireClean';
@@ -341,6 +343,11 @@ export function App() {
       if (session.isDisposed || session.latestRevision !== revision) throw new Error('工程已变化，请检查后重新关闭。');
       await closeProject(client, session.projectSessionId, policy);
       leave();
+      if (requested && requested !== 'close') {
+        if (page === 'library') library.discardDraft();
+        setRequestedHomeAction(requested);
+        setPage('home');
+      }
       await flushDesktopPreviewOperations();
     } catch (error) {
       resumePreview?.();
@@ -349,6 +356,18 @@ export function App() {
       setClosing(null);
     }
   };
+
+  const takeOverProject = (action: ProjectRequest, expected: string) => leaveLyrics(() => {
+    void (async () => {
+      if (!session || session.isDisposed) return;
+      if (action !== 'close' && page === 'library' && !(await confirmDiscardTemplate(library))) return;
+      if (session.isDisposed || session.latestRevision !== expected || session.state.summary.projectRevision !== expected) {
+        toast('工程已变化，已停止切换。请核对工程后再恢复 Agent 写入。');
+        return;
+      }
+      await close(action);
+    })();
+  });
 
   /** 导出页的修复入口：工程设置弹窗的某一组，或歌词页的某一句（离开导出页，任务不停）。 */
   const fix = (target: CheckFix) => {
@@ -411,6 +430,8 @@ export function App() {
         onAppSettings={() => openAppSettings()}
         onAbout={() => setAboutOpen(true)}
       />
+      {session && mcp && attached && session.supports('mcp.userRequests') &&
+        <AgentRequest key={session.projectSessionId} client={client} store={mcp} onProject={takeOverProject} />}
       <ProjectColorSources client={client} session={session} audio={audio}>
       <main className="app-main" inert={!!session && closing === session && page === 'picture'}>
         <SharedPreviewProvider key={session?.projectSessionId ?? 'no-project'} active={page === 'picture' || page === 'appearance' || page === 'orchestration'}>
@@ -517,7 +538,8 @@ export function App() {
             />
           </LazyPageBoundary>
         ) : (
-          <Home ready={snapshot.state === 'ready'} current={session} notice={homeMessage} onEnter={enter} onResume={() => setPage('lyrics')} />
+          <Home ready={snapshot.state === 'ready'} current={session} notice={homeMessage} onEnter={enter} onResume={() => setPage('lyrics')}
+            requestedAction={requestedHomeAction} onRequestHandled={() => setRequestedHomeAction(undefined)} />
         )}
         </SharedPreviewProvider>
       </main>

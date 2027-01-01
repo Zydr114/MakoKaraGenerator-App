@@ -121,6 +121,19 @@ export class McpGrantStore {
       '无法确认写入权限是否已更改，请检查授权状态。');
   }
 
+  async respond(grantId: string, pendingRequestId: string, accept: boolean, draft?: {
+    draftId: string; expectedDraftRevision: string;
+  }): Promise<boolean> {
+    const { grants, status } = this.state$.get();
+    const pending = grants.find(g => g.grantId === grantId && g.attached)?.pendingRequest;
+    if (status !== 'ready' || !pending || pending.requestId !== pendingRequestId) return false;
+    const result = await this.changeGrant(grantId,
+      () => this.client.mcp.respond(grantId, { pendingRequestId, accept, ...draft }),
+      '无法确认处理结果，请核对工程和授权状态。');
+    const current = result?.grants.find(g => g.grantId === grantId && g.projectSessionId === this.projectSessionId);
+    return !!current?.attached && !current.pendingRequest && (!accept || pending.action === 'shareDraft' || current.paused);
+  }
+
   private async changeGrant(grantId: string, change: () => Promise<McpStatusResponse>, error: string) {
     const { grants, busy, status } = this.state$.get();
     if (!this.watching || busy || !grants.some(g => g.grantId === grantId)) return;
@@ -129,7 +142,9 @@ export class McpGrantStore {
     this.state$.set({ grants, status, busy: true, port: this.state$.get().port ?? DEFAULT_MCP_PORT });
     try {
       const result = await change();
-      if (generation === this.generation) this.update({ grants: result.grants, port: result.port, busy: false, status: 'ready' });
+      if (generation !== this.generation) return;
+      this.update({ grants: result.grants, port: result.port, busy: false, status: 'ready' });
+      return result;
     } catch {
       if (generation === this.generation) this.reconcile(error);
     }

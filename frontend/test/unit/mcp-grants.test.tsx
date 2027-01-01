@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BackendError, ObservableValue, type MakoClient } from '../../src/client';
 import { revision, type McpGrantDto, type McpStatusResponse } from '../../src/protocol';
 import { hasAttachedAgent, McpGrantStore } from '../../src/editor/collaboration/mcp-grants';
+import { AgentRequest } from '../../src/editor/collaboration/AgentRequest';
 import type { EditorSession } from '../../src/editor/session/editor-session';
 import { AppBar, type AppBarProps } from '../../src/editor/shell/AppBar';
 import { AppSettings } from '../../src/editor/shell/AppSettings';
@@ -25,6 +26,7 @@ const mcp = {
   status: vi.fn<MakoClient['mcp']['status']>(),
   createGrant: vi.fn<MakoClient['mcp']['createGrant']>(),
   setPaused: vi.fn<MakoClient['mcp']['setPaused']>(),
+  respond: vi.fn<MakoClient['mcp']['respond']>(),
   revokeGrant: vi.fn<MakoClient['mcp']['revokeGrant']>(),
 };
 let store: McpGrantStore;
@@ -38,6 +40,7 @@ beforeEach(() => {
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
   mcp.status.mockReset().mockResolvedValue(status());
+  mcp.respond.mockReset();
   mcp.createGrant.mockReset().mockImplementation(async (_, edit) => receipt(edit));
   mcp.setPaused.mockReset().mockImplementation(async (_, paused) => status(grant({
     attached: true, allowEdit: true, checkpointCount: 2, paused, lastEditRevision: revision('4'),
@@ -130,6 +133,57 @@ async function click(label: string) {
   expect(button, label).toBeDefined();
   await act(async () => { button!.click(); });
 }
+
+it('用户拒绝不关闭工程，接受并收到暂停回执才进入原有接管流程', async () => {
+  const request = { requestId: 'p1', projectRevision: revision('4'), action: 'recover' as const };
+  const attached = grant({ attached: true, allowEdit: true });
+  mcp.status.mockResolvedValueOnce(status({ ...attached, pendingRequest: request }));
+  mcp.respond.mockResolvedValueOnce(status(attached));
+  await watch();
+  const takeOver = vi.fn();
+  await act(async () => root.render(<AgentRequest client={{} as MakoClient} store={store} onProject={takeOver} />));
+  expect(container.textContent).toContain('从备份恢复');
+  expect(takeOver).not.toHaveBeenCalled();
+  await click('拒绝');
+  expect(mcp.respond).toHaveBeenCalledWith(attached.grantId, { pendingRequestId: 'p1', accept: false });
+  expect(takeOver).not.toHaveBeenCalled();
+  expect(container.textContent).toBe('');
+  mcp.status.mockResolvedValueOnce(status({ ...attached, pendingRequest: { ...request, requestId: 'p2' } }));
+  mcp.respond.mockResolvedValueOnce(status({ ...attached, paused: true }));
+  await act(() => store.refresh());
+  await click('接受并接管');
+  expect(mcp.respond).toHaveBeenCalledWith(attached.grantId, { pendingRequestId: 'p2', accept: true });
+  expect(takeOver).toHaveBeenCalledWith('recover', request.projectRevision);
+});
+
+it('迟到的应答不会触发切换，其他请求 ID 不能代签', async () => {
+  const pendingRequest = { requestId: 'p1', projectRevision: revision('4'), action: 'close' as const };
+  const attached = grant({ attached: true, allowEdit: true });
+  mcp.status.mockResolvedValueOnce(status({ ...attached, pendingRequest }));
+  await watch();
+  expect(await store.respond(attached.grantId, 'p2', true)).toBe(false);
+  expect(mcp.respond).not.toHaveBeenCalled();
+  mcp.respond.mockResolvedValueOnce(status({ ...attached, paused: true }));
+  const pending = store.respond(attached.grantId, 'p1', true);
+  stop();
+  expect(await pending).toBe(false);
+  expect(store.state$.get().grants).toEqual([]);
+});
+
+it('分享草稿前展示归属当前用户的选择器，取消不授予访问', async () => {
+  const pendingRequest = { requestId: 'p1', projectRevision: revision('4'), action: 'shareDraft' as const };
+  const attached = grant({ attached: true, allowEdit: true, allowLibrary: true });
+  mcp.status.mockResolvedValueOnce(status({ ...attached, pendingRequest }));
+  await watch();
+  const client = { drafts: { list: vi.fn().mockResolvedValue({ drafts: [] }) } } as unknown as MakoClient;
+  const takeOver = vi.fn();
+  await act(async () => root.render(<AgentRequest client={client} store={store} onProject={takeOver} />));
+  await click('选择草稿');
+  expect(document.body.textContent).toContain('当前窗口没有草稿');
+  await click('取消');
+  expect(mcp.respond).not.toHaveBeenCalled();
+  expect(takeOver).not.toHaveBeenCalled();
+});
 
 it('附着前后都不创建独立协作页', async () => {
   const onPage = vi.fn();

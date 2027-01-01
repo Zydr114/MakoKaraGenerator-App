@@ -1,7 +1,8 @@
 # 当前后端 HTTP API
 
-当前冻结版本为 **0.127.0／HTTP协议1／合同1.87.0**（117 个路径、132 个显式方法、795 个 schemas、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
+当前冻结版本为 **0.127.0／HTTP协议1／合同1.88.0**（120 个路径、135 个显式方法、799 个 schema、109 种具名工程命令）。核心持久格式为工程 Schema **43**、歌词 Schema **22**、模板库 Schema **11**。
 
+- 合同 1.88.0 增加本机 MCP 工程授权管理。桌面和浏览器 GUI 通过 `/api/v1` 签发、查询和撤销授权，Agent 通过同一后端的独立 `/mcp` 端点连接，见 [§31](#31-本机-mcp-工程授权)。
 - 合同 1.87.0 以 `lyrics.addBranch` 或导入、追加的 `configuredBranch` 目标同步创建分支和显示程序，两者共享角色、语言、时间和动画策略，使用一次历史。
 - 完整路由清单与命令表见 [冻结清单](../../web/api-index.md)。
 - 跨版本变更与客户端强制约束见 [执行合同](../../web/api-contract.md) 与 [前端调用速查](../../web/frontend-workflows.md)。
@@ -11,6 +12,8 @@
 > 运行能力必须以实际部署的 `GET /api/v1/capabilities`、`GET /api/v1/runtime-info`、`GET /api/v1/render-backends` 及各任务 capabilities 响应为准，不能仅由产品版本号推定；内部进程隔离不构成任意恶意脚本的 OS sandbox。
 
 ## 1. 公共传输规则
+
+本节约定适用于 `/api/v1`。独立的 MCP 传输沿用同一监听地址和 Host、Origin 检查，凭证、跨域与请求格式见 [§31](#31-本机-mcp-工程授权)。
 
 监听只接受显式 loopback 地址，默认 `http://127.0.0.1:0`。客户端使用启动输出 `BACKEND_READY <地址> <hostInstanceId>`（或可信启动器 `WEB_BACKEND_READY`）中的实际地址。JSON 请求使用 `Content-Type: application/json`；普通响应字段为 camelCase，枚举输出 camelCase 字符串，空的可选响应字段省略（[§6.11](#611-四层静态样式读写0830) 样式字体／效果／局部值、[§13](#13-独立模板库0840) 内联前奏及 [§18](#18-ttml-与独立注音时间轴0960合同1270) `document` `branchId` 等明确 required-null 字段除外）；完整 `validation-result`／`export-result`／`analysis-result` 为登记的原始 JSON 字节，可能保留显式 `null`。**不是所有 DTO 都有 `protocolVersion`**，以各响应字段为准。日期是 ISO 8601 `DateTimeOffset`；截止时间用服务公布的 `serverTimeUtc` 计算。
 
@@ -94,10 +97,11 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
 
 ## 2. 路由索引与能力
 
-当前合同 **1.85.0** 共 **117 个路径、132 个显式方法**（HEAD 单计，全局 OPTIONS 不计），完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。所有公开接口均位于 `/api/v1` 前缀下：
+当前合同 **1.88.0** 共 **120 个路径、135 个显式方法**（HEAD 单计，全局 OPTIONS 不计）。完整路径、认证、请求及响应类型以 [冻结清单](../../web/api-index.md) 与 [openapi.json](../../web/openapi.json) 为唯一真值源。本文按功能列出 `/api/v1` 下的接口。
 
 - **探针与能力**（§2）：`/api/v1/health/live`（公开，仍校验 Host/Origin）、`/api/v1/capabilities`。
 - **客户端与事件**（§3～§4）：`/api/v1/clients*`（登记/恢复使用 bootstrap）、`/api/v1/events`（SSE）。
+- **本机 MCP 工程授权**（§31）包括 `/api/v1/mcp/status`、`/api/v1/mcp/grants` 和 `/api/v1/mcp/grants/{id}`。
 - **受控上传资源**（§5）：`/api/v1/assets`、`/api/v1/assets/{id}/content`。
 - **工程会话、命令与读模型**（§6、§6.12、§13、§17、§30）：`/api/v1/project-sessions*`（含 `commands`、`history`、`lyrics/*`、`settings`、`style`、`resolved-style`、`performers`、`resources`、`orchestration*`、`preset-applications*`、`waveform*`、`lyrics-export*`）、`/api/v1/lyrics-import-plans`、`/api/v1/fonts*`、`/api/v1/style-expressions/evaluate`、`/api/v1/lyrics-exports/{id}/content`。
 - **目录句柄、最近工程与持久化任务**（§7～§8）：`/api/v1/file-roots*`、`/api/v1/file-handles`、`/api/v1/recent-projects*`、`/api/v1/jobs/{id}`、`/api/v1/jobs/{id}/cancel`、`/api/v1/recovery-candidates`。
@@ -117,7 +121,7 @@ HTTP 断开不撤销已接受操作。202 只表示任务／帧请求已接受�
   "maxAssetBytes": null,
   "maxAssetQuotaBytes": null,
   "assetMimeTypes": ["application/octet-stream", "text/plain", "text/lrc", "text/lyrics", "application/ttml+xml", "audio/aac", "audio/flac", "audio/m4a", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/x-flac", "audio/x-wav"],
-  "features": ["clients.register", "clients.heartbeat", "clients.state", "..."],
+  "features": ["clients.register", "clients.heartbeat", "clients.state", "mcp.grants", "..."],
   "serverTimeUtc": "2026-12-16T10:00:00Z",
   "maxCommandRetryWindowSeconds": 600,
   "maxCommandReceiptsPerSession": 1024,
@@ -1156,3 +1160,29 @@ SDK2 作者可在纯函数中读取固定 `SceneCatalog` 中的 `SourceNode`、`
 - `TemplatePreviewSessionRequest` 与 GPU 流 `templateSource` 支持 `simulatedPerformers`：`mode` 为 `none`（0）、`solo`（1）、`duet`（2）、`trio`（3）或 `custom`（1..16），省略 `colors` 使用对应预设配色（`custom` 默认三人配色）；`default-v1` 仅支持无演唱者。
 - `.mktpl` 模板归档预检遇 `schemaVersion` 不匹配时返回 422、`code:"commandRejected"`、`failureCode:"TemplateVersionMismatch"`、`field:"schemaVersion"`。
 - **固定快照另存模板（合同 1.73.0）：** 另存选区/应用时，客户端可结合同一精确工程修订下的 `resolved-style.definition`（保留原始表达式）、`GET .../preset-applications/{applicationId}/snapshot`（返回工程固定完整定义及 `kind:"project"` 包引用）与 `GET .../preset-applications/{applicationId}/recipes`（提供 `effectiveEnabled` 与 `effectiveParametersJson`）构造 `FullTemplateDefinitionDto`，通过 `POST /api/v1/template-libraries/personal/commands`（`create` + `definitionFormat:"full"`）保存为个人模板。
+
+## 31. 本机 MCP 工程授权
+
+### 31.1 GUI 管理授权
+
+桌面版和本地浏览器版共用以下接口。GUI 先从 `GET /api/v1/capabilities` 的 `features` 确认 `mcp.grants`。三个接口均使用 §1.1 的客户端 Bearer 和 `X-Mako-Client-Id`，拒绝查询参数。调用者由服务端认证确定，授权只覆盖该客户端已打开的一个工程会话。
+
+| 请求 | 输入 | 成功响应 |
+| --- | --- | --- |
+| `GET /api/v1/mcp/status` | 无正文 | 200 `McpStatusResponse`，列出当前客户端仍有效的 `grants` |
+| `POST /api/v1/mcp/grants` | `McpCreateGrantRequest`，必填 `projectSessionId`、布尔值 `allowEdit` 和 §1.2 的 `metadata` | 201 `McpCreateGrantResponse`，含授权摘要 `grant`、本机地址 `endpoint` 和专用凭证 `token` |
+| `DELETE /api/v1/mcp/grants/{id}` | 路径中的 `id` 为 `grantId`，无正文 | 200 `McpStatusResponse`，返回撤销后的列表。重复撤销、目标不存在或归属其他客户端时均不改变授权 |
+
+两种响应均含 `protocolVersion: "1"`。摘要 `McpGrantDto` 只含 `grantId`、`projectSessionId`、`allowEdit`、`attached`、`expiresAtUtc` 和 `checkpointCount`。列表和撤销响应均不返回凭证。创建回执可按 §1.2 重试，重放旧回执不会恢复已失效的授权。GUI 用状态查询确认当前授权和绑定情况。
+
+工程不可见时创建返回 404。只读工程申请编辑授权返回 403 `readOnlySession`。每个工程会话最多一份有效编辑授权，重复申请返回 409 `sessionConflict`。每客户端最多同时保有 8 份有效授权，超限返回 429 `resourceQuotaExceeded`。
+
+授权自签发起最多有效 4 小时。主动撤销、工程会话关闭、GUI 客户端租约到期或宿主退出都会使授权失效。恢复已过期的 GUI 租约不会重新激活旧凭证。
+
+### 31.2 同机 Agent 连接
+
+Agent 使用创建回执中的完整 `endpoint` 连接当前宿主的 Streamable HTTP 端点 `/mcp`，仅将 `token` 放入 `Authorization: Bearer <token>`。该端点独立处理 MCP 消息，不计入 `/api/v1` 的 OpenAPI 清单。两类凭证不可互换。禁止将凭证写入 URL、日志或工程。
+
+后端校验本机连接、Host 和可选的 Origin，不为 `/mcp` 开放浏览器 CORS。查询参数或 `X-Mako-Client-Id` 请求头会被拒绝（400）。缺失、错误或已失效的 Agent 凭证返回 401。Host 或 Origin 不受允许时返回 403。
+
+Agent 先调用 `mako_attach` 取得当前授权的 `bindingId` 和工程修订。此时摘要中的 `attached` 才变为 true，它表示已绑定，不代表存在持续连接。后续工具携带同一 `bindingId`，由后端定位授权的工程。用 `mako_status` 获取最新修订，按 `expectedRevision` 调用 `mako_project_read`，修订冲突后重新获取状态。调用 `mako_detach` 会撤销该授权，再次协作需要 GUI 重新签发。

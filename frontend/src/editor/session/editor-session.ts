@@ -797,9 +797,16 @@ export class EditorSession {
     const batches = editBatches(edits, options?.batchSize);
     let applied = 0;
     let done = 0;
+    let previous: Revision | undefined;
     for (const batch of batches) {
-      const response = await this.command({ type: 'project.applyEdits', edits: batch }, options);
+      // 续批也使用最初准备的目标。即使前一批返回时队列已吸收其他编辑者的
+      // 新修订，仍须在实际发送前检查这批紧接自己的上一份回执。
+      const response = await this.command({ type: 'project.applyEdits', edits: batch }, previous === undefined ? options : {
+        ...options,
+        guard: current => current === previous && (options?.guard?.(current) ?? true),
+      });
       if (!response) break;
+      previous = response.projectRevision;
       options?.onReceipt?.(response);
       applied += batch.length;
       done++;

@@ -827,6 +827,28 @@ describe('EditorSession', () => {
     expect(await session.applyEdits([])).toEqual({ applied: 0, batches: 0, total: 0 });
   });
 
+  it('批量编辑分段时，首批响应前观察到外部新修订会阻止旧目标的续批', async () => {
+    const fake = createFakeFetch();
+    installFakeBackend(fake);
+    const project = installFakeProject(fake, { editable: true });
+    const client = await connect(fake);
+    const session = await EditorSession.attach(client, 'p1');
+    disposables.push(session);
+    const command = client.projects.command;
+    vi.spyOn(client.projects, 'command').mockImplementationOnce(async (...args) => {
+      const response = await command(...args);
+      project.revision++;
+      await client.projects.get('p1');
+      return response;
+    });
+    const edits = ['a', 'b'].map(lineId => ({ type: 'lyrics.removeLine' as const, target: { branchId: 'primary', lineId } }));
+    expect(await session.applyEdits(edits, { batchSize: 1 })).toEqual({ applied: 1, batches: 1, total: 2 });
+    expect(project.editBatches).toEqual([1]);
+    expect(fake.calls.filter(c => c.path.endsWith('/commands'))).toHaveLength(1);
+    await settle(session);
+    expect(session.latestRevision).toBe('2');
+  });
+
   it('只记录成功且连续的按字数估算，普通同命令微调或失败后不追加来源', async () => {
     const fake = createFakeFetch();
     installFakeBackend(fake);

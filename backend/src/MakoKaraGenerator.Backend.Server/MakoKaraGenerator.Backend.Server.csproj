@@ -16,6 +16,7 @@
     <MakoMediaPresentationEnabled Condition="'$(MakoMediaPresentationEnabled)' == ''">true</MakoMediaPresentationEnabled>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../web/openapi.json" LogicalName="MakoKaraGenerator.Backend.Server.openapi.json" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Contracts/MakoKaraGenerator.Backend.Contracts.csproj" />
     <ProjectReference Include="../MakoKaraGenerator.Backend.Hosting/MakoKaraGenerator.Backend.Hosting.csproj" />

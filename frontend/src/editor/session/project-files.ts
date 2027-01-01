@@ -1,7 +1,8 @@
 // 工程的新建、打开、恢复、保存、关闭（W1 设计 §2、W5 设计 §2.6）。打开、恢复、保存、关闭都是 202 job，等到成功终态才算完成。
 
 import { BackendError, type MakoClient } from '../../client';
-import type { BackendDiagnostic, ClosePolicy, Composition, FileAccess, JobResponse, ProjectSessionSummary, SplitRule } from '../../protocol';
+import type { BackendDiagnostic, ClosePolicy, Composition, FileAccess, JobResponse, ProjectSessionSummary, Revision, SplitRule } from '../../protocol';
+import { errorText, type EditorSession } from './editor-session';
 import { uploadMedia } from './project-media';
 
 /** 已上传并做过导入规划的歌词文件；importerId／encodingName 为空表示自动识别。 */
@@ -108,6 +109,47 @@ export async function openProjectByHandle(
 ): Promise<ProjectSessionSummary> {
   progress(`正在${access === 'read' ? '只读' : ''}打开 ${displayPath}`);
   return finish(client, await client.projects.open({ projectDirectoryHandleId: handleId, access }), progress);
+}
+
+/** 保存快编草稿与选择路径均可能让出控制权。任何一次等待都不能改变用户确认保存的工程修订。 */
+export async function saveEditorProject(
+  client: MakoClient, session: EditorSession, saveAs = false, saveDraft?: () => Promise<Revision | undefined>,
+): Promise<boolean> {
+  try {
+    const expected = saveDraft ? await saveDraft() : session.state.summary.projectRevision;
+    if (expected === undefined || session.isDisposed) return false;
+    const ensureCurrent = () => {
+      if (session.isDisposed || session.state.pendingCommands || session.latestRevision !== expected ||
+          session.state.summary.projectRevision !== expected) {
+        throw new Error('工程已变化，请检查后重新保存。');
+      }
+    };
+    ensureCurrent();
+    const desktopFiles = window.makoDesktopFiles;
+    if (!desktopFiles) {
+      session.notify({ level: 'error', message: '请在桌面应用中保存工程。' });
+      return false;
+    }
+    const summary = session.state.summary;
+    let targetHandleId: string | undefined;
+    if (!summary.hasPath || saveAs) {
+      const grant = await desktopFiles.pickSaveProject({
+        clientId: currentClientId(client),
+        defaultName: summary.name,
+        ...(summary.displayPath ? { currentPath: summary.displayPath } : {}),
+        title: saveAs ? '工程另存为' : '保存工程',
+      });
+      if (!grant) return false;
+      ensureCurrent();
+      targetHandleId = grant.handleId;
+    }
+    await saveProjectByHandle(client, session.projectSessionId, targetHandleId);
+    await session.refresh();
+    return true;
+  } catch (error) {
+    session.notify({ level: 'error', message: `保存失败：${errorText(error)}` });
+    return false;
+  }
 }
 
 export async function saveProjectByHandle(

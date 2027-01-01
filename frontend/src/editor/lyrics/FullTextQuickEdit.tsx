@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import type { Revision } from '../../protocol';
 import type { AudioController } from '../audio/audio-controller';
 import { branchScopeName } from '../model/branches';
 import { effectivePolicy } from '../model/orchestration-properties';
@@ -28,7 +29,8 @@ import { alignLinkedLines, quickSession, useDraftDiff, useSplitSize } from './qu
 
 export interface LyricsDraftGuard {
   requestSwitch: (run: () => void) => void;
-  saveDraft?: () => Promise<boolean>;
+  /** 成功时只返回本次提交的修订，避免将其他编辑者随后写入的版本保存到磁盘。 */
+  saveDraft?: () => Promise<Revision | undefined>;
 }
 
 export interface QuickEditActions {
@@ -169,17 +171,17 @@ export function FullTextQuickEdit(props: QuickProps) {
   }));
 
   const clear = () => { setDrafts(new Map()); };
-  const saveDraft = async (): Promise<boolean> => {
-    if (sending.current || !canSave || session.isDisposed) return false;
+  const saveDraft = async (): Promise<Revision | undefined> => {
+    if (sending.current || !canSave || session.isDisposed) return;
     const live = session.state;
     const revision = live.summary.projectRevision;
     if (live.pendingCommands || live.syncing || live.refreshFailed || live.summary.isReadOnly ||
         live.linesRevision !== revision || session.latestRevision !== revision) {
       toast('歌词正在同步，请稍后再保存。');
-      return false;
+      return;
     }
     const plan = planQuickEdit(drafts, live, true, singing);
-    if (!plan) { clear(); return true; }
+    if (!plan) { clear(); return revision; }
     if ('problem' in plan) {
       setPlain(false);
       if (live.linesByBranch[plan.branchId]) {
@@ -187,22 +189,26 @@ export function FullTextQuickEdit(props: QuickProps) {
         focus(plan.branchId, plan.line);
       }
       toast(`「${drafts.get(plan.branchId)!.name}」${plan.problem}，所有草稿均已保留。`);
-      return false;
+      return;
     }
     sending.current = true;
     setBusy(true);
     try {
       const res = await session.command(plan.command, { guard: rev => rev === revision, preserveSelection: true });
-      if (!res) return false;
+      if (!res) return;
       await session.waitForRefresh();
-      if (session.isDisposed || session.state.refreshFailed) return false;
+      if (session.isDisposed || session.state.refreshFailed) return;
+      if (session.latestRevision !== res.projectRevision || session.state.summary.projectRevision !== res.projectRevision) {
+        toast('快编已提交，但工程随后发生变化。已保留草稿，请核对后重新保存。');
+        return;
+      }
       clear();
       const results = res.editResults ?? [res];
       const kept = results.reduce((n, r) => n + (r.feedback?.preservedTokenCount ?? 0), 0);
       const reset = results.reduce((n, r) => n + (r.feedback?.resetTokenCount ?? 0), 0);
       toast(`已保存 ${drafts.size} 个分支到工程，保留 ${kept} 个词元，重置 ${reset} 个`,
         res.changed && res.canUndo ? undoAction(session, res.projectRevision) : undefined);
-      return true;
+      return res.projectRevision;
     } finally {
       sending.current = false;
       setBusy(false);

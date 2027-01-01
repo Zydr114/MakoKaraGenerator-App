@@ -25,7 +25,7 @@ import type { AppSettingsTab } from './shell/AppSettings';
 import { isLegacyPage, useLegacyInterface } from './shell/useLegacyInterface';
 import { LazyDialogBoundary, LazyPageBoundary, retryableLazy } from './shell/LazyBoundary';
 import { sameTimingSpot, type CheckFix, type SettingsGroup, type TimingSpot } from './model/export-readiness';
-import { closeProject, currentClientId, saveProjectByHandle } from './session/project-files';
+import { closeProject, saveEditorProject } from './session/project-files';
 import { flushDesktopPreviewOperations, suspendProjectPreviewForClose } from './preview/gpu-preview-controller';
 import { ProjectColorSources } from './session/ProjectColorSources';
 import { SharedPreviewProvider } from './preview/PreviewPanel';
@@ -77,9 +77,7 @@ export function App() {
   };
   const saveCurrent = async (saveAs = false) => {
     if (!session) return false;
-    const saveDraft = lyricsGuard.current?.saveDraft;
-    if (saveDraft && !(await saveDraft())) return false;
-    return !session.isDisposed && save(session, saveAs);
+    return saveEditorProject(client, session, saveAs, lyricsGuard.current?.saveDraft);
   };
   const [homeMessage, setHomeMessage] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -329,7 +327,7 @@ export function App() {
         session.notify({ level: 'error', message: '等待确认期间工程已变化，请检查后重新关闭。' });
         return;
       }
-      if (choice === 'save' && !(await save(session))) return;
+      if (choice === 'save' && !(await saveEditorProject(client, session))) return;
       if (choice === 'discard') policy = 'discard';
     }
     let resumePreview: (() => void) | undefined;
@@ -450,7 +448,7 @@ export function App() {
               audio={audio}
               onUndo={() => void session.undo()}
               onRedo={() => void session.redo()}
-              onSave={() => void save(session)}
+              onSave={() => void saveEditorProject(client, session)}
             />
           </LazyPageBoundary>
         ) : (page === 'picture' || page === 'appearance') && session && appearance && orchestration && pictureSelection ? (
@@ -466,7 +464,7 @@ export function App() {
               audio={audio}
               onUndo={() => void session.undo()}
               onRedo={() => void session.redo()}
-              onSave={() => void save(session)}
+              onSave={() => void saveEditorProject(client, session)}
               onEditCopy={(request) => {
                 setLibraryReturn({ ...request, page, projectSessionId: session.projectSessionId });
                 showLibrarySection('templates');
@@ -605,34 +603,3 @@ const createAppearance = (s: EditorSession) => new AppearanceStore(client, s, re
 const createOrchestration = (s: EditorSession) => new OrchestrationStore(client, s);
 // 外观、导出要按渲染设备偏好渲染（渲染设备设计 §2.2）。
 const createExport = (s: EditorSession) => new ExportStore(client, s, renderDevice);
-
-async function save(session: EditorSession, saveAs = false): Promise<boolean> {
-  const desktopFiles = window.makoDesktopFiles;
-  if (!desktopFiles) {
-    session.notify({ level: 'error', message: '请在桌面应用中保存工程。' });
-    return false;
-  }
-  const summary = session.state.summary;
-  try {
-    let targetHandleId: string | undefined;
-    if (!summary.hasPath || saveAs) {
-      const grant = await desktopFiles.pickSaveProject({
-        clientId: currentClientId(client),
-        defaultName: summary.name,
-        ...(summary.displayPath ? { currentPath: summary.displayPath } : {}),
-        title: saveAs ? '工程另存为' : '保存工程',
-      });
-      if (!grant) return false;
-      targetHandleId = grant.handleId;
-    }
-    if (session.isDisposed || session.latestRevision !== summary.projectRevision) {
-      throw new Error('工程已变化，请检查后重新保存。');
-    }
-    await saveProjectByHandle(client, session.projectSessionId, targetHandleId);
-    await session.refresh();
-    return true;
-  } catch (error) {
-    session.notify({ level: 'error', message: `保存失败：${errorText(error)}` });
-    return false;
-  }
-}

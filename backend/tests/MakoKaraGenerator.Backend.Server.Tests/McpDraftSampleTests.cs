@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MakoKaraGenerator.Backend.Contracts;
 using MakoKaraGenerator.Backend.Hosting;
 using ModelContextProtocol.Protocol;
 
@@ -57,6 +58,10 @@ public sealed partial class McpTransportTests
         Assert.Equal(0, f.Previews.Count);
         var args = new { bindingId, roundId, expectedRevision = "0", operationId = "validate",
             draftId, expectedDraftRevision, sourceRevision, sampleId, targetKey };
+        var blocked = await f.Projects.StartMcpAuthorValidationAsync(f.Client.ClientId, f.Project.ProjectSessionId,
+            "0", draftId, new(expectedDraftRevision, sampleId, targetKey, Metadata: f.Metadata(), RenderBackend: "gpu"),
+            () => false);
+        Assert.Equal(BackendErrorCode.ReadOnlySession, blocked.Error?.Code);
         var job = Data(await Invoke(agent, "mako_draft_validate", args));
         var jobId = Field(job, "jobId");
         Assert.Equal(jobId, Field(Data(await Invoke(agent, "mako_draft_validate", args)), "jobId"));

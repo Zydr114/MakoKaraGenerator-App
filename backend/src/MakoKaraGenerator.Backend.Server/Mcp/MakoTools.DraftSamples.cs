@@ -48,10 +48,9 @@ internal sealed partial class MakoTools
                     || current.Response.Configuration?.SourceRevision != sourceRevision)
                     return BackendOperationResult<JobResponse>.Rejected(new(BackendErrorCode.RevisionConflict,
                         "草稿或配置源码已变化，先读 status 并核对 configuration.sourceRevision。"));
-                if (await LibraryHeadAsync(grant, expectedRevision, canWrite).ConfigureAwait(false) is { } conflict)
-                    return BackendOperationResult<JobResponse>.Rejected(conflict);
-                var result = await projects.StartAuthorValidationAsync(grant.Owner, draftId,
-                    new(expectedDraftRevision, sampleId, targetKey, materialSlot, NewFrameMetadata(), renderBackend)).ConfigureAwait(false);
+                var result = await projects.StartMcpAuthorValidationAsync(grant.Owner, grant.Project, expectedRevision,
+                    draftId, new(expectedDraftRevision, sampleId, targetKey, materialSlot, NewFrameMetadata(), renderBackend),
+                    canWrite).ConfigureAwait(false);
                 if (result.Accepted) grant.TrackJob(result.Response!.JobId, "validation");
                 return result;
             }, cancellationToken, JobForAgent);

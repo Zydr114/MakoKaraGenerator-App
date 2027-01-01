@@ -12,12 +12,13 @@ internal sealed partial class AuthorWorkflowCoordinator
 {
     internal const string AuthorValidationProfile = "author-script-sample-v1";
     internal Task<BackendOperationResult<JobResponse>> StartAuthorValidationAsync(string clientId, string draftId,
-        AuthorValidationJobRequest request, CancellationToken cancellationToken = default) =>
+        AuthorValidationJobRequest request, Func<Task<BackendErrorResponse?>>? beforeRegistration, CancellationToken cancellationToken) =>
         RunAuthorMutationAsync(clientId, draftId, request.Metadata, "POST /api/v1/drafts/validation-jobs",
-            request with { Metadata = null }, document => StartAuthorValidationCoreAsync(clientId, document, request, cancellationToken), cancellationToken);
+            request with { Metadata = null }, document => StartAuthorValidationCoreAsync(clientId, document, request,
+                beforeRegistration, cancellationToken), cancellationToken);
 
     private async Task<BackendOperationResult<JobResponse>> StartAuthorValidationCoreAsync(string clientId, AuthorDraftDocument document,
-        AuthorValidationJobRequest request, CancellationToken cancellationToken)
+        AuthorValidationJobRequest request, Func<Task<BackendErrorResponse?>>? beforeRegistration, CancellationToken cancellationToken)
     {
         if (request.RenderBackend is not (null or "cpu" or "gpu"))
             return BackendOperationResult<JobResponse>.Rejected(ProjectSessionRegistry.InvalidRenderBackend());
@@ -69,6 +70,9 @@ internal sealed partial class AuthorWorkflowCoordinator
                     sampleSnapshot.Composition.FrameRate.Numerator, sampleSnapshot.Composition.FrameRate.Denominator,
                     sampleSnapshot.Composition.OutputDurationUs!.Value.ToString(CultureInfo.InvariantCulture), RenderBackend: request.RenderBackend);
                 jobs.PruneReports();
+                // A user may pause or revoke the grant during device checks or workshop media preparation.
+                if (beforeRegistration is not null && await beforeRegistration().ConfigureAwait(false) is { } blocked)
+                    return BackendOperationResult<JobResponse>.Rejected(blocked);
                 AuthorValidationWork captured = work;
                 BackendOperationResult<JobResponse> accepted = StartTrackedJob(clientId,
                     job => RunAuthorValidationAsync(captured, job, services.Reports), input: input, validation: authorInput);

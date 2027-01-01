@@ -294,6 +294,7 @@ const marketController = createDesktopMarketController({ app, shell, getWindow: 
 for (const [channel, handler] of Object.entries({
   'mako-files:pick-open-project': projectFiles.pickOpenProject,
   'mako-files:pick-open-project-directory': projectFiles.pickOpenProjectDirectory,
+  'mako-files:pick-mcp-import-directory': projectFiles.pickMcpImportDirectory,
   'mako-files:pick-save-project': projectFiles.pickSaveProject,
   'mako-files:suggest-save-location': projectFiles.suggestSaveLocation,
   'mako-files:grant-authorized-save': projectFiles.grantInAuthorizedDirectory,

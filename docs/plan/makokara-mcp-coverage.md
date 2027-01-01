@@ -189,6 +189,7 @@
 | `draft.source` | 部分 | `mako_draft_read`、`mako_draft_write`、`mako_request_user` | 可以修改本授权创建或用户共享的草稿，编译、采用与取包均需核对修订 |
 | `files.dataDirectories`、`files.suggestSaveLocation`、`files.revealInFolder` | 用户 | — | 个人目录、保存位置与系统文件管理器 |
 | `files.pickOpenProject`、`files.pickOpenProjectDirectory`、`files.pickSaveProject`、`files.grantInAuthorizedDirectory`、`files.grantDroppedProject` | 用户 | — | 系统对话框与拖放授权，需要用户选择输入与目标 |
+| `files.pickMcpImportDirectory` | 用户 | — | 用户在桌面对话框选择本次授权可读的素材目录。选择不授予工程打开或保存权限 |
 | `files.pickExportDirectory`、`files.writeExportFiles` | 用户 | — | 本地导出目标与写入确认。正式导出能力另见 HTTP 表 |
 | `links.consumePendingDeepLink`、`links.onDeepLink`、`links.getProtocolStatus`、`links.registerProtocol`、`links.openExternal` | 用户 | — | 深链安装确认、协议注册和外部页面 |
 | `preview.previewConfig`、`preview.consumerId`、`preview.attachPreview`、`preview.setPlaybackState`、`preview.readPreviewState`、`preview.detachPreview`、`preview.onPreviewState` | 宿主 | — | [原生预览传输](../../frontend/src/protocol/gpu-preview.ts)和用户播放状态 |

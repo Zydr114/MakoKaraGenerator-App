@@ -7,8 +7,11 @@ namespace MakoKaraGenerator.Backend.Server;
 internal sealed partial class MakoTools
 {
     private async Task<BackendOperationResult<DraftReceipt>> UpdateDraftAsync(McpGrant grant, string projectRevision,
-        Func<bool> canWrite, AuthorDraftResponse head, AuthorPackageTextFileDto[] files, string? manifestJson)
+        Func<bool> canWrite, AuthorDraftResponse head, AuthorPackageTextFileDto[] files, string? manifestJson,
+        AuthorPackageFileReplacementDto[]? replacements)
     {
+        if (replacements?.Any(item => item is null || !grant.OwnsAsset(item.AssetId, "authorResource")) == true)
+            return BackendOperationResult<DraftReceipt>.Rejected(NoAuthorResource());
         // The host accepts complete sets only. Merge replacements by exact package path, never by a host file path.
         var stored = await projects.ReadAuthorPackageFilesAsync(grant.Owner, head.DraftId, head.DraftRevision,
             head.CurrentSourceRevision).ConfigureAwait(false);
@@ -26,7 +29,7 @@ internal sealed partial class MakoTools
         if (await LibraryHeadAsync(grant, projectRevision, canWrite).ConfigureAwait(false) is { } conflict)
             return BackendOperationResult<DraftReceipt>.Rejected(conflict);
         string Content(AuthorPackageFileDto file) => changes.GetValueOrDefault(file.Path, file.Text!);
-        if (manifestJson is null && changes.Keys.All(path => editable[path].Role == "csharp"))
+        if (manifestJson is null && replacements is not { Length: > 0 } && changes.Keys.All(path => editable[path].Role == "csharp"))
         {
             var sources = editable.Values.Where(f => f.Role == "csharp").Select(f => new AuthorSourceFileDto(f.Path, Content(f)));
             var saved = await projects.SaveAuthorSourceRevisionAsync(grant.Owner, head.DraftId,
@@ -41,7 +44,7 @@ internal sealed partial class MakoTools
         var all = editable.Values.Select(f => new AuthorPackageTextFileDto(f.Path, Content(f)));
         var updated = await projects.SaveAuthorPackageFilesAsync(grant.Owner, head.DraftId, new(head.DraftRevision,
             manifestJson ?? original.ManifestJson, [.. all], Metadata: NewFrameMetadata(),
-            BaseSourceRevision: head.CurrentSourceRevision)).ConfigureAwait(false);
+            ReplacedFiles: replacements, BaseSourceRevision: head.CurrentSourceRevision)).ConfigureAwait(false);
         return Receipt(updated, value => new(Head: ToHead(value)));
     }
 

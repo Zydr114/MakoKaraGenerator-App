@@ -39,7 +39,6 @@ const LazyOrchestrationPage = retryableLazy(() => import('./orchestration/Orches
 const LazyPicturePage = retryableLazy(() => import('./picture/PicturePage').then((m) => ({ default: m.PicturePage })));
 const LazyAppearancePage = retryableLazy(() => import('./appearance/AppearancePage').then((m) => ({ default: m.AppearancePage })));
 const LazyExportPage = retryableLazy(() => import('./export/ExportPage').then((m) => ({ default: m.ExportPage })));
-const LazyCollaborationPage = retryableLazy(() => import('./collaboration/CollaborationPage').then((m) => ({ default: m.CollaborationPage })));
 const LazyLibraryPage = retryableLazy(() => import('./library/LibraryPage').then((m) => ({ default: m.LibraryPage })));
 const LazyMarketPage = retryableLazy(() => import('./market/MarketPage').then((m) => ({ default: m.MarketPage })));
 
@@ -65,11 +64,7 @@ export function App() {
   useEffect(() => mcp?.watch(), [mcp]);
   const attached = useObservableSelector(mcp?.state$ ?? NO_MCP, hasAttachedAgent);
   // 仍在屏幕上的提示、延迟执行的草稿确认等，可能持有关闭旧版前的跳转回调。
-  const target = requestedPage === 'collaboration' && !attached ? editPage : requestedPage;
-  const page = !legacy.enabled && isLegacyPage(target) ? 'picture' : target;
-  useEffect(() => {
-    if (requestedPage === 'collaboration' && !attached) setPage(page);
-  }, [attached, requestedPage, page]);
+  const page = !legacy.enabled && isLegacyPage(requestedPage) ? 'picture' : requestedPage;
   const lyricsGuard = useRef<LyricsDraftGuard | null>(null);
   const leaveLyrics = (run: () => void) => {
     if (lyricsGuard.current) lyricsGuard.current.requestSwitch(run);
@@ -250,8 +245,7 @@ export function App() {
       library.discardDraft();
       setLibraryReturn(null);
     }
-    if (next === 'collaboration') audio?.pause();
-    if ((next === 'export' || next === 'collaboration') &&
+    if (next === 'export' &&
       (page === 'lyrics' || page === 'picture' || page === 'orchestration' || page === 'appearance')) setEditPage(page);
     if (next === 'market' && page !== 'market') {
       setMarketReturn({ page, projectSessionId: session?.projectSessionId ?? null });
@@ -267,7 +261,7 @@ export function App() {
       return;
     }
     const isProjectPage = target.page === 'lyrics' || target.page === 'picture' || target.page === 'orchestration' ||
-      target.page === 'appearance' || target.page === 'export' || target.page === 'collaboration';
+      target.page === 'appearance' || target.page === 'export';
     if (isProjectPage && (!session || session.projectSessionId !== target.projectSessionId)) {
       void goto('home');
       return;
@@ -385,7 +379,6 @@ export function App() {
     <div className="app">
       <AppBar
         page={page}
-        collaborationConnected={attached}
         legacyEnabled={legacy.enabled}
         session={session}
         connection={snapshot.state}
@@ -456,6 +449,7 @@ export function App() {
           <LazyPageBoundary resetKey={page} label={page === 'picture' ? '画面页' : '外观页'} onRetry={StylePage.reload}>
             <StylePage.Component
               selection={pictureSelection}
+              {...(page === 'picture' && attached && mcp && { mcp })}
               onOpenOrchestration={() => void goto('orchestration')}
               session={session}
               store={appearance}
@@ -473,11 +467,6 @@ export function App() {
               returnTrial={returnTrial}
               onReturnTrialDone={endReturnTrial}
             />
-          </LazyPageBoundary>
-        ) : page === 'collaboration' && session && mcp ? (
-          <LazyPageBoundary resetKey={session.projectSessionId} label="Agent 协作" onRetry={LazyCollaborationPage.reload}>
-            <LazyCollaborationPage.Component session={session} store={mcp}
-              onSettings={() => openAppSettings('agent')} onBack={() => void goto(editPage)} />
           </LazyPageBoundary>
         ) : page === 'export' && session && exporter ? (
           <LazyPageBoundary resetKey="export" label="导出页" onRetry={LazyExportPage.reload}>

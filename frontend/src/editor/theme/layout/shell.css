@@ -177,24 +177,8 @@
 }
 
 /* ———— 本机 Agent ———— */
-.mcp-workspace {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 40px 24px;
-}
-.mcp-page {
-  display: grid;
-  gap: 24px;
-  max-width: 820px;
-  margin: 0 auto;
-}
-.mcp-page :is(h2, h3),
 .mcp-credential p {
   margin: 0;
-}
-.mcp-page > section {
-  padding: 20px 24px;
 }
 .mcp-row,
 .mcp-grants > li {
@@ -237,7 +221,6 @@
 .mcp-prompt code {
   user-select: all;
 }
-.mcp-page h3,
 .mcp-credential,
 .app-settings .sset > h4 {
   overflow-wrap: anywhere;

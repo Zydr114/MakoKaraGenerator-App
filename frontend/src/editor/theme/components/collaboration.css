@@ -1,21 +1,20 @@
-.review-page { color: var(--on-surface); background: var(--desk); }
-.review-page > header { background: var(--panel); border-bottom: 1px solid var(--line); }
-.review-page h2 { font-size: var(--fs-title); }
-.review-page h3 { font-size: var(--fs-lg); }
-.review-layout > * {
+.annotation-bar,
+.review-feedback {
   background: var(--panel);
   border-radius: var(--radius-panel);
   font-size: var(--fs-sm);
 }
-.review-page :is(p, small),
-.review-controls > span { color: var(--on-surface-variant); user-select: text; }
-.review-page .review-warning { color: var(--warn); }
-.review-page [role='alert'] { color: var(--error); }
+.review-feedback :is(p, small) {
+  color: var(--on-surface-variant);
+  user-select: text;
+}
+.review-feedback .review-warning { color: var(--warn); }
+.review-feedback [role='alert'] { color: var(--error); }
 .review-stage {
   background: color-mix(in srgb, var(--stage) 20%, black);
   border-radius: var(--radius-tile);
 }
-.review-loading, .review-page .review-loading[role='alert'] { color: var(--on-media); }
+.review-loading { color: var(--on-media); }
 .review-box {
   background: rgb(255 255 255 / 10%);
   border: 2px solid white;

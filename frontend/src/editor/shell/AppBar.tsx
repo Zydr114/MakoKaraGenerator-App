@@ -14,7 +14,7 @@ import { Tooltip } from '../ui/Tooltip';
 import { StatusChip } from './StatusChip';
 import { isLegacyPage } from './useLegacyInterface';
 
-export type Page = 'home' | EditPage | 'library' | 'market' | 'export' | 'collaboration';
+export type Page = 'home' | EditPage | 'library' | 'market' | 'export';
 export type EditPage = 'lyrics' | 'picture' | 'orchestration' | 'appearance';
 
 const EDIT_PAGES: readonly { value: EditPage; label: string; icon: IconName }[] = [
@@ -26,7 +26,6 @@ const EDIT_PAGES: readonly { value: EditPage; label: string; icon: IconName }[] 
 
 export interface AppBarProps {
   page: Page;
-  collaborationConnected?: boolean;
   legacyEnabled: boolean;
   session: EditorSession | null;
   connection: ConnectionState;
@@ -175,14 +174,6 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
             </AriaButton>
           );
         })}
-        {props.collaborationConnected && (
-          <AriaButton className={cls('page-tab', props.page === 'collaboration' && 'on')} data-page="collaboration"
-            aria-label="协作" aria-current={props.page === 'collaboration' ? 'page' : false}
-            onPress={() => props.onPage('collaboration')}>
-            <Icon name="link" />
-            <span className="page-label">协作</span>
-          </AriaButton>
-        )}
       </nav>
       <span className="vsep" />
       <LibraryButton page={props.page} onPage={props.onPage} />

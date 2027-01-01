@@ -11,6 +11,9 @@ interface ReviewState {
   loadError: boolean;
   writeError: string | undefined;
 }
+export const NO_REVIEW = new ObservableValue<ReviewState>({
+  data: undefined, drafts: new Map(), writing: undefined, loadError: false, writeError: undefined,
+});
 export type Decision = Exclude<ReviewChangeRequest['action'], 'draft' | 'start'>;
 
 export function reviewSource(round: Pick<ReviewRoundDto, 'preview' | 'film'>) {
@@ -54,9 +57,7 @@ export function invalidReview(content: ReviewContent) {
 
 /** 仅由拥有该工程的 GUI 访问。轮次切换保留本地输入，独立审片修订控制写入。 */
 export class ReviewStore {
-  readonly state$ = new ObservableValue<ReviewState>({
-    data: undefined, drafts: new Map(), writing: undefined, loadError: false, writeError: undefined,
-  });
+  readonly state$ = new ObservableValue(NO_REVIEW.get());
   private reading?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
 

@@ -7,8 +7,8 @@ import { isEditing } from '../ui/is-editing';
 import type { PictureSelection } from './picture-selection';
 
 /** 方向键优先交给集合和输入控件。只有结构树和可命中的画布可以发出删除节点命令。 */
-export function usePictureKeys(props: AppearancePageProps, selection: PictureSelection, onDelete: () => void) {
-  const toggle = useEffectEvent(() => props.audio?.toggle());
+export function usePictureKeys(props: AppearancePageProps, selection: PictureSelection, onDelete: () => void, annotating = false, history = false) {
+  const toggle = useEffectEvent(() => { if (!history) props.audio?.toggle(); });
   const handle = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.altKey || isEditing(event)) return;
     const { session, store, orchestration } = props;
@@ -29,7 +29,7 @@ export function usePictureKeys(props: AppearancePageProps, selection: PictureSel
       store.endTrial();
       return;
     }
-    if (key === 'delete' && !event.repeat && only?.kind === 'node' && only.nodeId === orchestration.state.selectedId &&
+    if (!annotating && key === 'delete' && !event.repeat && only?.kind === 'node' && only.nodeId === orchestration.state.selectedId &&
         target?.closest('.structure-tree, .canvas-overlay')) {
       event.preventDefault();
       onDelete();
@@ -55,7 +55,7 @@ export function usePictureKeys(props: AppearancePageProps, selection: PictureSel
   useEffect(() => {
     // 检查器的展开按钮同时支持空格和 Enter，不能在捕获阶段把它们交给播放控制器。
     const playback = watchPlaybackShortcut(toggle, event => isPlaybackSpace(event) &&
-      !(event.target instanceof Element && event.target.closest('.picture-inspector summary, .picture-inspector button[aria-expanded], .picture-browser button, .picture-browser [role=treeitem]')));
+      !(event.target instanceof Element && event.target.closest('.picture-inspector summary, .picture-inspector button[aria-expanded], .picture-browser button, .picture-browser [role=treeitem], .review-feedback button, .annotation-bar button, .annotation-frame-tools button, .annotation-marker')));
     const onKey = (event: KeyboardEvent) => { if (!playback.overlayActive()) handle(event); };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); playback.dispose(); };

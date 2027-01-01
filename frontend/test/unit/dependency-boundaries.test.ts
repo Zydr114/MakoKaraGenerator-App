@@ -149,7 +149,6 @@ describe('依赖边界', () => {
       'ExportPage',
       'LibraryPage',
       'MarketPage',
-      'CollaborationPage',
       'ProjectSettingsDialog',
       'TextBlocksDialog',
       'AppSettings',

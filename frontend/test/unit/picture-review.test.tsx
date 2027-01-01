@@ -1,0 +1,184 @@
+// @vitest-environment happy-dom
+import { act, type ComponentProps } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ObservableValue, type BinaryResult, type MakoClient } from '../../src/client';
+import { micros, revision, type CollaborationResponse, type McpGrantDto, type ReviewRoundDto } from '../../src/protocol';
+import { McpGrantStore } from '../../src/editor/collaboration/mcp-grants';
+import { usePictureReview } from '../../src/editor/collaboration/ReviewDesk';
+import { bindNote } from '../../src/editor/collaboration/ReviewNotes';
+import type { PreviewPanel } from '../../src/editor/preview/PreviewPanel';
+import type { EditorSession } from '../../src/editor/session/editor-session';
+import { installTheme } from '../../src/editor/theme/theme-store';
+
+let stale = false;
+vi.mock('../../src/editor/preview/PreviewPanel', () => ({
+  PreviewPanel: (props: ComponentProps<typeof PreviewPanel>) => <div className="preview-frame" data-us={props.pausedFrameUs}>
+    {props.replacement ? <img alt="历史帧" src={props.replacement.imageUrl} /> : null}
+    {props.overlay?.(props.pausedFrameUs === undefined ? undefined : {
+      revision: props.session.latestRevision, timeUs: props.pausedFrameUs + (stale ? 1 : 0),
+    })}
+  </div>,
+}));
+vi.mock('../../src/editor/ui/dialogs', () => ({ confirmAction: async () => true }));
+
+const grant: McpGrantDto = {
+  projectSessionId: 'p', grantId: 'g', allowEdit: true, attached: true, checkpointCount: 0, paused: false,
+  local: true, allowLibrary: true, expiresAtUtc: new Date(0).toISOString(),
+};
+const round: ReviewRoundDto = {
+  roundId: 'r', projectRevision: revision('7'), reviewRevision: revision('1'), state: 'pending',
+  summary: '内部报告', createdAtUtc: new Date(0).toISOString(), notes: [], replies: [],
+  preview: { artifactId: 'image', width: 640, height: 360, fpsNumerator: 30000, fpsDenominator: 1001, frameCount: 4,
+    durationUs: micros(133467), sourceSha256: 'ab'.repeat(32), hasAudio: false },
+};
+const snapshot = (...rounds: ReviewRoundDto[]): CollaborationResponse =>
+  ({ projectSessionId: 'p', projectRevision: revision('7'), rounds, protocolVersion: '1' });
+const read = vi.fn<MakoClient['collaboration']['read']>();
+const change = vi.fn<MakoClient['collaboration']['change']>();
+const frame = vi.fn<MakoClient['collaboration']['frame']>();
+let store: McpGrantStore;
+let session: EditorSession;
+let root: Root;
+let host: HTMLDivElement;
+const token = { kind: 'token', lineId: 'unique-line-id', branchId: 'unique-branch-id', tokenId: 'unique-token-id' } as const;
+
+function Workspace() {
+  const review = usePictureReview(session, null, store, token, false);
+  return <>{review.bar}{review.canvas}{review.inspector}</>;
+}
+async function render() { await act(async () => root.render(<Workspace />)); }
+async function state(update: Partial<McpGrantDto>) {
+  await act(async () => store.state$.set({ status: 'ready', busy: false, grants: [{ ...grant, ...update }] }));
+}
+async function click(label: string) {
+  const button = [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === label || b.getAttribute('aria-label') === label);
+  expect(button, label).toBeDefined();
+  await act(async () => button!.click());
+}
+function draw(x: number, y: number, endX: number, endY: number) {
+  const overlay = host.querySelector<HTMLElement>('.annotation-overlay')!;
+  overlay.getBoundingClientRect = () => ({ left: 10, top: 30, width: 200, height: 100 } as DOMRect);
+  overlay.setPointerCapture = vi.fn();
+  const dispatch = (type: string, clientX: number, clientY: number) => overlay.dispatchEvent(new PointerEvent(type,
+    { bubbles: true, cancelable: true, button: 0, pointerId: 2, isPrimary: true, clientX, clientY }));
+  act(() => { dispatch('pointerdown', x, y); dispatch('pointerup', endX, endY); });
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  installTheme();
+  stale = false;
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  session = {
+    projectSessionId: 'p', latestRevision: revision('7'), supports: () => true,
+    linesOf: () => [{ id: token.lineId, text: '歌词', tokens: [{ id: token.tokenId, text: '词' }] }],
+  } as unknown as EditorSession;
+  read.mockReset().mockResolvedValue(snapshot(round));
+  frame.mockReset();
+  change.mockReset();
+  store = new McpGrantStore({ collaboration: { read, change, frame } } as unknown as MakoClient, 'p');
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('附着才显示批注，制作中禁止操作，暂停接管后可开启当前工程批注，断开立即关闭', async () => {
+  read.mockResolvedValue(snapshot());
+  change.mockResolvedValue(snapshot(round));
+  await render();
+  expect(host.querySelector('[data-testid=annotation-toggle]')).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  await state({ activeRoundId: 'editing' });
+  expect(host.querySelector<HTMLButtonElement>('[data-testid=annotation-toggle]')?.disabled).toBe(true);
+  expect(host.textContent).toContain('Agent 制作中');
+  await state({ paused: true, activeRoundId: 'editing' });
+  await click('批注');
+  expect(change).toHaveBeenCalledWith('p', expect.objectContaining({ action: 'start', expectedRevision: '7' }));
+  expect(host.querySelector('.review-feedback textarea')).toBeTruthy();
+  await state({ attached: false });
+  expect(host.querySelector('.review-feedback')).toBeNull();
+  expect(host.querySelector('.annotation-overlay')).toBeNull();
+});
+
+it('无音频时按帧定位，拒绝过期预览和黑边，保存选中歌词字及框选坐标并提交', async () => {
+  stale = true;
+  await state({});
+  await render();
+  await click('批注');
+  await click('下一帧');
+  expect(host.querySelector('.preview-frame')?.getAttribute('data-us')).toBe('33366');
+  expect(host.querySelector('.annotation-overlay')?.getAttribute('data-ready')).toBe('false');
+  draw(60, 55, 110, 105);
+  expect(host.querySelector('.review-note')).toBeNull();
+  stale = false;
+  await render();
+  expect(host.querySelector('.annotation-overlay')?.getAttribute('data-ready')).toBe('true');
+  draw(60, 25, 110, 105);
+  expect(host.querySelector('.review-note')).toBeNull();
+  draw(60, 55, 110, 105);
+  expect(host.querySelector('.annotation-marker')).toBeTruthy();
+  expect(host.textContent).toContain('歌词字 · 词');
+  expect(host.textContent).not.toContain('unique-token-id');
+  expect(host.textContent).not.toContain('内部报告');
+  const field = host.querySelector<HTMLTextAreaElement>('.review-note textarea')!;
+  const updated: ReviewRoundDto = { ...round, reviewRevision: revision('2'), notes: [{
+    annotationId: 'anno', text: '调小', intent: 'change', scope: 'line', frameIndex: 1,
+  }] };
+  change.mockResolvedValueOnce(snapshot(updated)).mockResolvedValueOnce(snapshot({
+    ...updated, state: 'submitted', replies: [{ annotationId: 'anno', text: '已调整' }],
+  }));
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, '调小');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click('保存草稿');
+  expect(change).toHaveBeenCalledWith('p', expect.objectContaining({ action: 'draft', notes: [expect.objectContaining({
+    scope: 'line', lineId: token.lineId, tokenId: token.tokenId, branchId: token.branchId, text: '调小', frameIndex: 1,
+    region: { x: 0.25, y: 0.25, width: 0.25, height: 0.5 },
+  })] }));
+  await click('下一帧');
+  await click('定位批注 1');
+  expect(host.querySelector('.preview-frame')?.getAttribute('data-us')).toBe('33366');
+  await click('提交意见');
+  expect(change).toHaveBeenLastCalledWith('p', { action: 'submit', roundId: 'r', expectedReviewRevision: '2' });
+  expect(host.textContent).toContain('已调整');
+  expect(host.querySelector('.review-feedback textarea')).toBeNull();
+  expect(frame).not.toHaveBeenCalled();
+});
+
+it('偏离版本后只读取对应历史帧，换帧取消旧请求，过期返回不可切回旧图', async () => {
+  read.mockResolvedValue(snapshot({ ...round, state: 'submitted', projectRevision: revision('6') }));
+  let finish!: (value: BinaryResult) => void;
+  const image = { status: 200, blob: new Blob(['png']), contentType: 'image/png' } as BinaryResult;
+  frame.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValue(image);
+  await state({});
+  await render();
+  await click('批注');
+  expect(frame).toHaveBeenCalledWith('p', 'image', 0, expect.any(AbortSignal));
+  await click('下一帧');
+  expect(frame.mock.calls[0]![3]!.aborted).toBe(true);
+  expect(frame).toHaveBeenLastCalledWith('p', 'image', 1, expect.any(AbortSignal));
+  const url = host.querySelector('img')?.src;
+  expect(url).toMatch(/^blob:/);
+  await act(async () => finish({ ...image, blob: new Blob(['other']) }));
+  expect(host.querySelector('img')?.src).toBe(url);
+  expect(host.textContent).toContain('确认版本对齐');
+  expect(host.textContent).not.toContain('批注此帧');
+});
+
+it('编排节点与片段可替换原歌词关联，保留帧和坐标', () => {
+  const note = bindNote({ text: '例', scope: 'line', intent: 'change', annotationId: 'a', frameIndex: 0,
+    region: { x: 0, y: 0, width: 1, height: 1 } }, token);
+  const node = bindNote(note, { kind: 'node', nodeId: 'n', includeDescendants: false });
+  expect(node).toMatchObject({ nodeId: 'n', scope: 'region', frameIndex: 0, region: note.region });
+  expect(node.tokenId).toBeUndefined();
+  const clip = bindNote(node, { kind: 'clip', branchId: 'main', clipId: 'c' });
+  expect(clip.clipId).toBe('c');
+  expect(clip.nodeId).toBeUndefined();
+  expect(clip.branchId).toBeUndefined();
+});

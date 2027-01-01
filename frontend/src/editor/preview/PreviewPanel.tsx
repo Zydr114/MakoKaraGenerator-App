@@ -38,6 +38,8 @@ export interface ShownFrame {
 /** 换掉成片帧显示的另一张图（编排页的布局参考，W4 设计 §13.8）：这期间不请求成片帧。 */
 export interface PreviewReplacement {
   title: string;
+  /** 兼容旧审片播放器时也暂停连续预览。 */
+  content?: ReactNode;
   /** 历史画幅独立于当前工程。 */
   size?: PreviewSize;
   imageUrl: string | undefined;
@@ -413,6 +415,7 @@ function ReplacementPanel({ replacement, image, size, ...props }: PanelProps & {
   image: RefObject<HTMLImageElement | null>;
   size: PreviewSize;
 }) {
+  if (replacement.content) return replacement.content;
   return (
     <div className="preview-panel">
       <div className="preview-title">

@@ -18,7 +18,7 @@ import { resolveTimingKeyAction, timingKeyLabels } from '../../src/editor/lyrics
 import { DEFAULT_TIMING_PREFERENCES, loadTimingPreferences, updateTimingPreferences } from '../../src/editor/phonetics/timing-preferences';
 import type { EditorSession, EditorState } from '../../src/editor/session/editor-session';
 import { AppSettings } from '../../src/editor/shell/AppSettings';
-import { usePicturePreference } from '../../src/editor/shell/usePicturePreference';
+import { useLegacyInterface } from '../../src/editor/shell/useLegacyInterface';
 import { installTheme } from '../../src/editor/theme/theme-store';
 
 vi.mock('../../src/editor/lyrics/PhoneticsPopover', () => ({ PhoneticsPopover: () => null }));
@@ -97,7 +97,7 @@ it.each(['timing', 'edit'] as const)('仅在打轴态显示整行清除快捷键
 
 it('应用设置区分打轴撤回与编辑清除，其他页面仍使用固定播放键', async () => {
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ ...prefs, holdToClose: false }) });
-  await act(async () => { root.render(<AppSettings open initialTab="shortcuts" pictureEnabled onPictureChange={vi.fn()} onClose={vi.fn()} onAbout={vi.fn()} />); });
+  await act(async () => { root.render(<AppSettings open initialTab="shortcuts" legacyEnabled onLegacyChange={vi.fn()} onClose={vi.fn()} onAbout={vi.fn()} />); });
   const rows = [...document.querySelectorAll('.shortcuts tr')].map(row => row.textContent);
   expect(rows).toContain('P播放／暂停歌词');
   expect(rows).toContain('空格播放／暂停画面、编排、外观');
@@ -109,28 +109,32 @@ it('应用设置区分打轴撤回与编辑清除，其他页面仍使用固定�
 });
 
 function Settings({ shortcuts = false }: { shortcuts?: boolean }) {
-  const picture = usePicturePreference();
-  return <AppSettings open initialTab={shortcuts ? 'shortcuts' : 'appearance'} pictureEnabled={picture.enabled}
-    onPictureChange={picture.change} onClose={vi.fn()} onAbout={vi.fn()} />;
+  const legacy = useLegacyInterface();
+  return <AppSettings open initialTab={shortcuts ? 'shortcuts' : 'appearance'} legacyEnabled={legacy.enabled}
+    onLegacyChange={legacy.change} onClose={vi.fn()} onAbout={vi.fn()} />;
 }
 
-it('画面页默认关闭，切换后重开应用沿用本机选择，关闭后收起快捷键说明', async () => {
+it.each(['true', 'false'])('旧实验开关为 %s 时旧版界面默认关闭，重开应用沿用新选择', async old => {
   installTheme();
-  const storage = new Map<string, string>();
+  const storage = new Map([['mako.experimental.picture', old]]);
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) });
   const toggle = () => document.querySelector<HTMLInputElement>('.app-settings input[role=switch]')!;
   await act(async () => root.render(<Settings />));
   expect(toggle().checked).toBe(false);
-  expect(toggle().closest('label')?.textContent).toContain('启用实验性画面页面');
+  expect(toggle().closest('label')?.textContent).toContain('启用旧版界面');
   await act(async () => toggle().click());
   await act(async () => root.render(<Settings key="reopen" />));
   expect(toggle().checked).toBe(true);
   await act(async () => toggle().click());
   await act(async () => root.render(<Settings key="off" shortcuts />));
-  expect(document.querySelector('.shortcuts')?.textContent).not.toContain('画面');
+  const help = document.querySelector('.shortcuts')?.textContent;
+  expect(help).toContain('画面');
+  expect(help).not.toMatch(/编排|外观/);
+  expect(storage.get('mako.experimental.picture')).toBe(old);
+  expect(storage.get('mako.legacyInterface')).toBe('false');
 });
 
-it('存储不可用时仍可在本次会话启用画面页', async () => {
+it('存储不可用时仍可在本次会话启用旧版界面', async () => {
   installTheme();
   const fail = () => { throw new Error('存储不可用'); };
   vi.stubGlobal('localStorage', { getItem: fail, setItem: fail });

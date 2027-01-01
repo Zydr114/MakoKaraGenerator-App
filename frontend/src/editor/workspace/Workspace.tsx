@@ -136,8 +136,8 @@ export function Workspace(props: {
   appearance: AppearanceStore | null;
   orchestration: OrchestrationStore | null;
   lyricsGuard: React.RefObject<LyricsDraftGuard | null>;
-  onOpenPicture?: ((entry: PictureEntry) => void) | undefined;
-  onOpen: (page: 'appearance' | 'orchestration', leadIn?: { branchId: string; lineId: string }) => void;
+  onOpenPicture: (entry: PictureEntry) => void;
+  onOpenLegacy?: ((page: 'appearance' | 'orchestration', leadIn?: { branchId: string; lineId: string }) => void) | undefined;
   onUndo: () => void;
   onRedo: () => void;
   onSave: () => void;
@@ -454,8 +454,10 @@ export function Workspace(props: {
       });
     });
   }, [session, openBeat, recovering, inlineEditingLineId, requestSwitch, changeMode, lyricsGuard]);
-  const openLeadIn = useCallback((target: { branchId: string; lineId: string }) =>
-    props.onOpen('orchestration', target), [props.onOpen]);
+  const openLeadIn = useCallback((target: { branchId: string; lineId: string }) => {
+    if (props.onOpenLegacy) props.onOpenLegacy('orchestration', target);
+    else props.onOpenPicture({ kind: 'lineLeadIn', ...target });
+  }, [props.onOpenLegacy, props.onOpenPicture]);
   const { actions, dialogs } = useLineActions(session, openCuts, props.orchestration, openLeadIn);
 
   const handleModePointerPress = useCallback((next: LyricsWorkMode, target: Element) => {
@@ -1246,7 +1248,7 @@ export function Workspace(props: {
             onOpenLineRuby={handleOpenLineRuby}
             appearance={props.appearance}
             orchestration={props.orchestration}
-            onOpenPage={props.onOpen}
+            onOpenPage={props.onOpenLegacy}
             onOpenPicture={props.onOpenPicture}
             onClearBranchTiming={handleClearBranchTimingClick}
           />
@@ -1299,7 +1301,7 @@ export function Workspace(props: {
             onClearBranchTiming={handleClearBranchTimingClick}
             appearance={props.appearance}
             orchestration={props.orchestration}
-            onOpenPage={props.onOpen}
+            onOpenPage={props.onOpenLegacy}
             onOpenPicture={props.onOpenPicture}
           />}
 
@@ -1345,8 +1347,10 @@ export function Workspace(props: {
                   onPreview={(line, timeUs) => {
                     if (audio.playing || !session.state.lines.includes(line)) return;
                     audio.seek(timeUs);
-                    props.appearance?.focusLyricLine(line);
-                    props.onOpen('appearance');
+                    if (props.onOpenLegacy) {
+                      props.appearance?.focusLyricLine(line);
+                      props.onOpenLegacy('appearance');
+                    } else props.onOpenPicture({ kind: 'lines', branchId: line.branchId, lineId: line.id });
                   }} />
               )}
               index={lyricIndex}
@@ -1444,7 +1448,8 @@ export function Workspace(props: {
               guardSwitch={requestSwitch}
               selectionBranchId={state.branchId}
               focusBranch={timingEntryId}
-              onOpenOrchestration={() => props.onOpen('orchestration')}
+              onOpenOrchestration={props.onOpenLegacy ? () => props.onOpenLegacy?.('orchestration') : undefined}
+              onOpenPictureBand={target => props.onOpenPicture({ kind: 'band', target })}
               onSelectLines={handleTimelineBox}
               audio={audio}
               selection={state.selection}

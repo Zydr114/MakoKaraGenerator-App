@@ -51,6 +51,7 @@ import {
   type TimelinePreferences,
 } from './timeline-preferences';
 import { TimelineHeight } from './timeline-size';
+import type { TimelineBandFocus } from './track-navigation';
 import { timelineSize } from '../workspace/layout-prefs';
 import { TimelineMinimap } from './TimelineMinimap';
 import { TimelineToolbar } from './TimelineToolbar';
@@ -84,6 +85,7 @@ export const Timeline = memo(function Timeline(props: {
   /** 编排页打开前奏时定位到能看清提示的帧，其他页面仍使用轨道起点。 */
   onOpenLeadIn?: (branchId: string, id: string, seek: (us: number) => void) => void;
   onOpenOrchestration?: (() => void) | undefined;
+  onOpenPictureBand?: (target: TimelineBandFocus) => void;
   guardSwitch?: (run: () => void) => void;
   validateTimeDrag?: (() => boolean) | undefined;
   onCommitBranchLine?: (branchId: string, lineId: string, startUs: number, endUs: number) => void;
@@ -426,17 +428,21 @@ export const Timeline = memo(function Timeline(props: {
     if (!lyricsPage && !(props.page === 'appearance' && track.kind === 'prelude')) return;
     const store = props.orchestration;
     const open = props.onOpenOrchestration;
-    if (!store || !open) return;
+    const openPicture = props.onOpenPictureBand;
+    if (!store || (!open && !openPicture)) return;
+    const target: TimelineBandFocus = {
+      kind: track.kind === 'textBlock' ? 'node' : track.kind === 'clip' ? 'clip' : 'leadIn',
+      id, branchId: track.branchId ?? store.state.branchId,
+    };
     toast(band.label + ' · ' + formatTime(band.startUs) + ' – ' + formatTime(band.endUs), {
-      label: '到编排编辑',
+      label: open ? '到编排编辑' : '到画面编辑',
       run: () => {
-        store.projectSelection(track.branchId ?? store.state.branchId, {
-          kind: track.kind === 'textBlock' ? 'node' : track.kind === 'clip' ? 'clip' : 'leadIn', id,
-        });
+        if (!open) return openPicture?.(target);
+        store.projectSelection(target.branchId, target);
         open();
       },
     });
-  }, [props.onSelectBand, props.onOpenOrchestration, props.orchestration, props.page, lyricsPage]);
+  }, [props.onSelectBand, props.onOpenOrchestration, props.onOpenPictureBand, props.orchestration, props.page, lyricsPage]);
 
   const onPick = useCallback((trackId: string, id: string, options: TimelineModifiers, value?: Selection) => {
     const track = byId.get(trackId);

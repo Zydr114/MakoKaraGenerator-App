@@ -32,6 +32,55 @@ function setup(lines = LINES) {
 }
 
 describe('画面的统一目标', () => {
+  it('关闭旧版编排时跟随片段、前奏或结构节点，不用关联歌词覆盖所选对象', () => {
+    const { selection, orchestration, session, commands } = setup();
+    session.navigationCursor = { lineId: 'l4' };
+    selection.connect()();
+    orchestration.projectSelection('main', { kind: 'clip', id: 'a' });
+    selection.requestFromLegacy('orchestration');
+    selection.connect()();
+    expect(selection.targets).toEqual([clipTarget('main', 'a')]);
+    orchestration.projectSelection('main', { kind: 'leadIn', id: 'pre' });
+    selection.requestFromLegacy('orchestration');
+    expect(selection.openingView).toBe('assignment');
+    selection.connect()();
+    expect(selection.focus).toEqual({ kind: 'leadIn', id: 'pre', branchId: 'main' });
+    orchestration.projectSelection('main', { kind: 'node', id: 'root' });
+    selection.requestFromLegacy('orchestration');
+    expect(selection.openingView).toBe('structure');
+    selection.connect()();
+    expect(selection.targets).toMatchObject([{ kind: 'node', nodeId: 'root' }]);
+    expect(session.select).not.toHaveBeenCalled();
+    expect(commands).toEqual([]);
+  });
+
+  it('关闭旧版外观时保留多选与待重选状态，不回落到之前的歌词光标', () => {
+    const { selection, store, session, commands } = setup();
+    session.navigationCursor = { lineId: 'l1' };
+    selection.connect()();
+    const range = [lineTarget(LINES[1]!), lineTarget(LINES[3]!)];
+    store.projectTargets(range);
+    selection.requestFromLegacy('appearance');
+    selection.connect()();
+    expect(selection.targets).toEqual(range);
+    store.requireReselection('请重新选择');
+    selection.requestFromLegacy('appearance');
+    selection.connect()();
+    expect(selection.focus).toMatchObject({ kind: 'reselect', message: '请重新选择' });
+    expect(commands).toEqual([]);
+  });
+
+  it('歌词右键打开前奏时只派发一次请求，并优先编辑已有前奏', () => {
+    const { selection, orchestration, commands, session } = setup();
+    orchestration.state$.set({ ...orchestration.state, revision: revision(session.latestRevision) });
+    selection.request({ kind: 'lineLeadIn', branchId: 'main', lineId: 'l1' });
+    const stop = selection.connect();
+    expect(orchestration.takeLineLeadIn()?.existing?.id).toBe('pre');
+    expect(orchestration.takeLineLeadIn()).toBeUndefined();
+    expect(commands).toEqual([]);
+    stop();
+  });
+
   it('进入时只读一次明确选择。点回本句保留原字和读音拍，换字只写一次光标', () => {
     const { store, session, selection, orchestration } = setup();
     session.navigationCursor = { lineId: 'l1', tokenId: 'l1-t0', segmentId: 's1' };

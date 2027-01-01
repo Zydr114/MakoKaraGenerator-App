@@ -132,7 +132,7 @@ export function SampleView(props: { workshop: TemplateWorkshop; blocked?: string
   const { workshop } = props;
   const state = useObservable(workshop.state$);
   const [inspect, setInspect] = useInspectionPrefs(workshop);
-  if (state.available === false) return <Note className="sample-unavailable">后端没有开放模板试样，应用到工程后可在外观页看成片预览。</Note>;
+  if (state.available === false) return <Note className="sample-unavailable">后端没有开放模板试样，应用到工程后可在画面页看成片预览。</Note>;
   const samples = state.options?.samples ?? [];
   const targets = samples.find((s) => s.sampleId === state.sampleId)?.targets ?? [];
   // 作者材质草稿要选部位（W8 设计 §2.8）；模板的材质焦点跟着材质页签走。

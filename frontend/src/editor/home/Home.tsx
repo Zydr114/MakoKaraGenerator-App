@@ -33,7 +33,7 @@ export function Home(props: {
   ready: boolean;
   current: EditorSession | null;
   notice?: string | null;
-  onEnter: (session: EditorSession, page?: 'orchestration' | 'appearance') => void;
+  onEnter: (session: EditorSession, page?: 'picture') => void;
   onResume: () => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);

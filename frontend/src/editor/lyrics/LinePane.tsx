@@ -66,7 +66,7 @@ export const LinePane = memo(function LinePane(props: {
   appearance?: AppearanceStore | null;
   orchestration?: OrchestrationStore | null;
   onOpenPicture?: ((entry: PictureEntry) => void) | undefined;
-  onOpenPage?: (page: 'appearance' | 'orchestration') => void;
+  onOpenPage?: ((page: 'appearance' | 'orchestration') => void) | undefined;
   onClearBranchTiming?: () => void;
 }) {
   const { session, state, actions } = props;
@@ -343,7 +343,7 @@ export const LinePane = memo(function LinePane(props: {
         {menuLine && actions.leadInItem?.(menuLine)}
         {lineActionItems(session, isPrimary)}
         <MenuItem id="performers" icon="palette" disabled={!session.supportsCommand('lyrics.setPerformers')}>分配演唱者…</MenuItem>
-        {props.onOpenPage && (props.appearance || props.orchestration) && (
+        {(props.onOpenPicture || (props.onOpenPage && (props.appearance || props.orchestration))) && (
           <>
             <MenuSeparator />
             {props.onOpenPicture && <MenuItem id="goPicture" icon="image">
@@ -351,12 +351,12 @@ export const LinePane = memo(function LinePane(props: {
             </MenuItem>}
             {props.onOpenPicture && props.orchestration?.state.model &&
               <MenuItem id="goPictureLayout" icon="layers">在画面页查看所属布局…</MenuItem>}
-            {props.appearance && (
+            {props.onOpenPage && props.appearance && (
               <MenuItem id="goAppearance" icon="palette">
                 在外观页查看样式…
               </MenuItem>
             )}
-            {props.orchestration && (
+            {props.onOpenPage && props.orchestration && (
               <MenuItem id="goOrchestration" icon="dashboard">
                 在编排页查看位置…
               </MenuItem>

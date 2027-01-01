@@ -252,7 +252,6 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
   const [addLeadIn, setAddLeadIn] = useState<{ lineId?: string } | undefined>();
   const [generateOpen, setGenerateOpen] = useState(false);
   useEffect(() => {
-    if (picture) return;
     const request = store.takeLineLeadIn();
     if (!request) return;
     if (request.block) return void toast(request.block);
@@ -260,7 +259,7 @@ export function useOrchestrationParts(props: OrchestrationPageProps, picture?: P
       store.selectLeadIn(request.existing.id);
       revealSideRef.current?.('right');
     } else if (request.lineId) setAddLeadIn({ lineId: request.lineId });
-  }, [picture, store]);
+  }, [store]);
   useEffect(() => store.watchTextBlockTimes(), [store]);
   const leadInBranchBlock = !program ? NO_PROGRAM : leadInEditBlock(branch, program);
   const leadInReadOnly = readOnly ? '工程只读，不能编辑前奏。' : undefined;

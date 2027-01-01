@@ -9,10 +9,10 @@ import { Button, IconButton } from '../ui/Button';
 import { cls } from '../ui/cls';
 import { useObservableShallow } from '../ui/hooks';
 import { Icon, type IconName } from '../ui/Icon';
-import { Tag } from '../ui/indicators';
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
 import { StatusChip } from './StatusChip';
+import { isLegacyPage } from './useLegacyInterface';
 
 export type Page = 'home' | EditPage | 'library' | 'market' | 'export';
 export type EditPage = 'lyrics' | 'picture' | 'orchestration' | 'appearance';
@@ -26,7 +26,7 @@ const EDIT_PAGES: readonly { value: EditPage; label: string; icon: IconName }[] 
 
 export interface AppBarProps {
   page: Page;
-  pictureEnabled: boolean;
+  legacyEnabled: boolean;
   session: EditorSession | null;
   connection: ConnectionState;
   renderDevice: RenderDeviceStore;
@@ -160,20 +160,17 @@ function ProjectBar(props: AppBarProps & { session: EditorSession }) {
       <SaveState readOnly={summary.isReadOnly} dirty={summary.isDirty} />
       <nav className="pages" aria-label="页面">
         {EDIT_PAGES.map((p) => {
-          if (p.value === 'picture' && !props.pictureEnabled) return null;
+          if (isLegacyPage(p.value) && !props.legacyEnabled) return null;
           const on = props.page === p.value;
-          const experimental = p.value === 'picture';
-          const label = experimental ? `${p.label}（实验性）` : p.label;
           return (
             <AriaButton key={p.value} className={cls('page-tab', on && 'on')} data-page={p.value}
-              aria-label={label}
+              aria-label={p.label}
               aria-current={on ? 'page' : false} onPress={() => {
                 if (on && p.value === 'lyrics') document.getElementById('lyrics-stage')?.focus({ preventScroll: true });
                 props.onPage(p.value);
               }}>
               <Icon name={p.icon} filled={on} />
               <span className="page-label">{p.label}</span>
-              {experimental && <Tag tone="warn" title={label}>实验性</Tag>}
             </AriaButton>
           );
         })}

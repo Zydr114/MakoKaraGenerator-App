@@ -105,7 +105,7 @@ public sealed partial class ProjectSession
     }
 
     internal async Task<ProjectCommandExecutionResult> CommitBasicAudioAsync(ProjectCommandRequest request,
-        BasicAudioCapture capture, StoredAsset? audio, AudioHistoryState? prepared)
+        BasicAudioCapture capture, StoredAsset? audio, AudioHistoryState? prepared, Func<bool>? canCommit)
     {
         await Writer.WaitAsync().ConfigureAwait(false);
         try
@@ -127,6 +127,7 @@ public sealed partial class ProjectSession
                 EventCursor: HostInstanceId + ":" + OwnerClientId + ":" + long.MaxValue.ToString(CultureInfo.InvariantCulture));
             if (JsonSerializer.SerializeToUtf8Bytes(BackendOperationResult<ProjectCommandResponse>.Success(upper)).Length > _branchReceiptMaxBytes)
                 return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.ResourceTooLarge, "完整音频回执超过预算。", "command"));
+            if (CheckDelegation(canCommit) is { } denied) return denied;
             if (changed)
             {
                 if (prepared is not null && !_audioHistory.ContainsKey(prepared.Path))

@@ -64,7 +64,8 @@ public sealed partial class ProjectSession
     }
 
     internal async Task<ProjectCommandExecutionResult> CommitBackgroundCommandAsync(ProjectCommandRequest request,
-        BackgroundCapture capture, Func<bool> registered, Func<string, StoredAsset> getAsset, Func<string, IDisposable> acquireReference)
+        BackgroundCapture capture, Func<bool> registered, Func<string, StoredAsset> getAsset, Func<string, IDisposable> acquireReference,
+        Func<bool>? canCommit = null)
     {
         IDisposable? lease = null;
         await Writer.WaitAsync().ConfigureAwait(false);
@@ -116,6 +117,7 @@ public sealed partial class ProjectSession
                 EventCursor: HostInstanceId + ":" + OwnerClientId + ":" + long.MaxValue.ToString(CultureInfo.InvariantCulture));
             if (JsonSerializer.SerializeToUtf8Bytes(BackendOperationResult<ProjectCommandResponse>.Success(upper)).Length > _branchReceiptMaxBytes)
                 return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.ResourceTooLarge, "完整背景回执超过预算。", "command"));
+            if (CheckDelegation(canCommit) is { } denied) return denied;
             if (changed)
             {
                 if (asset is not null && !_backgroundHistory.ContainsKey(after.Background.Path!))

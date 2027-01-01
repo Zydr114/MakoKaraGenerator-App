@@ -52,8 +52,7 @@ public sealed partial class ProjectSession
             if (JsonSerializer.SerializeToUtf8Bytes(BackendOperationResult<ProjectCommandResponse>.Success(upper)).Length > _branchReceiptMaxBytes)
                 return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.ResourceTooLarge, "完整编辑反馈超过命令回执预算。", "command.edits"));
             cancellationToken.ThrowIfCancellationRequested();
-            if (canCommit is not null && !canCommit())
-                return ProjectCommandExecutionResult.Rejected(new(BackendErrorCode.UnauthorizedClient, "委托授权已失效，候选未写入。"));
+            if (CheckDelegation(canCommit) is { } denied) return denied;
             if (changed)
             {
                 Workspace.History.BreakMergeGroup();

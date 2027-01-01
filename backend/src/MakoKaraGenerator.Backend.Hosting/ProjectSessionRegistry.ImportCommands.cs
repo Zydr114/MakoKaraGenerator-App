@@ -16,7 +16,8 @@ public sealed partial class ProjectSessionRegistry
     private readonly object _lyricsPreparationGate = new();
     private readonly HashSet<string> _lyricsPreparations = new(StringComparer.Ordinal);
 
-    private async Task<ProjectCommandExecutionResult> ExecuteImportCommandAsync(string clientId, ProjectSession session, ProjectCommandRequest request)
+    private async Task<ProjectCommandExecutionResult> ExecuteImportCommandAsync(string clientId, ProjectSession session,
+        ProjectCommandRequest request, Func<bool>? canCommit = null)
     {
         var captureResult = await session.CaptureImportAsync(request).ConfigureAwait(false);
         if (captureResult.Error is { } captureError) return ProjectCommandExecutionResult.Rejected(captureError);
@@ -65,7 +66,7 @@ public sealed partial class ProjectSessionRegistry
             if (!work.Candidate.Result.Accepted) return ProjectCommandExecutionResult.Rejected(ProjectSession.ImportFailure(work.Candidate.Result.Error,
                 work.Candidate.Result.Error?.Code is LyricsImportEditErrorCode.SourceBranchRequired or LyricsImportEditErrorCode.SourceBranchNotFound
                     ? "command.options.sourceBranchId" : work.Candidate.Result.Error?.Code == LyricsImportEditErrorCode.EmptyText ? "command.text" : "command"));
-            return await session.CommitImportAsync(capture, work.Candidate, work.Feedback!).ConfigureAwait(false);
+            return await session.CommitImportAsync(capture, work.Candidate, work.Feedback!, canCommit).ConfigureAwait(false);
         }
         catch (ProjectSession.InvalidImportIdentifierException) { return ProjectCommandExecutionResult.Rejected(ProjectSession.InvalidImport("command")); }
         catch (Exception error) when (error is LyricsImportPreparationLimitException || ProjectSession.IsImportReadBudgetFailure(error))
